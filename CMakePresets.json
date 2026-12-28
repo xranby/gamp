@@ -89,6 +89,18 @@
         "JAU_CMAKE_FIX_INSTALL_PREFIX": "ON",
         "USE_LIBUNWIND": "OFF"
       }
+    },
+    {
+      "name": "release-ftlc",
+      "inherits": "release",
+      "displayName": "Release (ftlc, C++23)",
+      "binaryDir": "${sourceDir}/build/release-ftlc",
+      "cacheVariables": {
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/dist/release-ftlc",
+        "CMAKE_C_COMPILER": "ftlc",
+        "CMAKE_CXX_COMPILER": "ftlc",
+        "USE_LIBUNWIND": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -115,6 +127,10 @@
     {
       "name": "release-clang",
       "configurePreset": "release-clang"
+    },
+    {
+      "name": "release-ftlc",
+      "configurePreset": "release-ftlc"
     }
   ],
   "testPresets": [
@@ -151,6 +167,12 @@
     {
       "name": "release-clang",
       "configurePreset": "release-clang",
+      "output": {"outputOnFailure": true},
+      "execution": {"noTestsAction": "error", "stopOnFailure": true}
+    },
+    {
+      "name": "release-ftlc",
+      "configurePreset": "release-ftlc",
       "output": {"outputOnFailure": true},
       "execution": {"noTestsAction": "error", "stopOnFailure": true}
     }
