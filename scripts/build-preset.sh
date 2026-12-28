@@ -51,7 +51,17 @@ buildit() {
     # The ftlc presets compile with the ftlc submodule's own compiler, which has to exist before
     # cmake looks for it. Built once with g++, reused after that.
     case $preset_name in
-        *ftlc*) $sdir/bootstrap-ftlc.sh || return 1 ;;
+        *ftlc*)
+            # What it compiles needs the same -march as the compiler itself; cmake takes the initial
+            # flags from the environment.
+            . $sdir/ftlc-march.sh
+            if [ -n "$FTLC_MARCH" ] ; then
+                export FTLC_MARCH
+                export CFLAGS="$CFLAGS -march=$FTLC_MARCH"
+                export CXXFLAGS="$CXXFLAGS -march=$FTLC_MARCH"
+                echo "ftlc -march=$FTLC_MARCH"
+            fi
+            $sdir/bootstrap-ftlc.sh || return 1 ;;
     esac
 
     rm -rf $dist_dir dist/${preset_name}
