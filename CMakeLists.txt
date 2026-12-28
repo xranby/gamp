@@ -151,17 +151,6 @@ if (DOXYGEN_FOUND)
   add_custom_target(doc DEPENDS ${gamp_DOCS_DIR}/cpp)
 endif (DOXYGEN_FOUND)
 
-if (USE_FTLC)
-  # FTLC links only what it compiles: no prebuilt .o/.a/.so (see ftlc/docs/differences.md). The libraries
-  # build, but every executable here needs SDL2 and GLESv2, which exist only as system shared libraries,
-  # so the test and example programs cannot be linked. Build the libraries and stop there.
-  message (STATUS "${PROJECT_NAME} FTLC: libraries only, tests and examples need SDL2/GLESv2 which FTLC cannot link")
-  enable_testing ()
-  add_subdirectory (ports/glutess2)
-  add_subdirectory (src)
-  return()
-endif()
-
 if (BUILD_TESTING)
   enable_testing ()
   # add_subdirectory (jaulib)
