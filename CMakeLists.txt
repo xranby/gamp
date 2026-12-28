@@ -102,7 +102,35 @@ endif()
 
 
 find_path (SYSTEM_USR_DIR "stdlib.h")
-include_directories (${SYSTEM_USR_DIR})
+if (USE_FTLC)
+    # FTLC ships its own C/C++ library and resolves a header on disk before its built-in one, so putting
+    # /usr/include on the include path would shadow FTLC's headers with glibc's (which it cannot parse).
+    # Expose only the third-party header trees GL/SDL need, through symlinks in the build tree.
+    # One shim directory per header tree we find: SDL2 for instance is split over /usr/include/SDL2 and
+    # /usr/include/<triple>/SDL2, and a symlink cannot merge two directories into one.
+    set (FTLC_SYSINC_ROOT "${CMAKE_CURRENT_BINARY_DIR}/ftlc-sysinc")
+    foreach (probe "GL/gl.h" "GLES2/gl2.h" "GLES3/gl3.h" "KHR/khrplatform.h" "EGL/egl.h"
+                   "SDL2/SDL.h" "SDL2/_real_SDL_config.h")
+        get_filename_component (probe_dir ${probe} DIRECTORY)
+        unset (ftlc_sysinc_found CACHE)
+        # CMAKE_LIBRARY_ARCHITECTURE is empty under FTLC, so point find_path at the multiarch dirs too.
+        file (GLOB ftlc_sysinc_multiarch "/usr/include/*-linux-gnu" "/usr/local/include/*-linux-gnu")
+        find_path (ftlc_sysinc_found ${probe} HINTS ${ftlc_sysinc_multiarch})
+        if (NOT ftlc_sysinc_found)
+            message (STATUS "${PROJECT_NAME} FTLC sysinc: no ${probe}")
+            continue()
+        endif()
+        string (MAKE_C_IDENTIFIER "${ftlc_sysinc_found}_${probe_dir}" shim_name)
+        set (shim_dir "${FTLC_SYSINC_ROOT}/${shim_name}")
+        file (MAKE_DIRECTORY ${shim_dir})
+        execute_process (COMMAND ${CMAKE_COMMAND} -E create_symlink
+                         "${ftlc_sysinc_found}/${probe_dir}" "${shim_dir}/${probe_dir}")
+        include_directories (${shim_dir})
+        message (STATUS "${PROJECT_NAME} FTLC sysinc: ${probe_dir} from ${ftlc_sysinc_found}")
+    endforeach()
+else()
+    include_directories (${SYSTEM_USR_DIR})
+endif()
 
 message(STATUS "${PROJECT_NAME} SYSTEM_USR_DIR ${SYSTEM_USR_DIR}")
 message(STATUS "${PROJECT_NAME} SYS_INCLUDE_DIRS ${SYS_INCLUDE_DIRS}")
@@ -122,6 +150,17 @@ if (DOXYGEN_FOUND)
   )
   add_custom_target(doc DEPENDS ${gamp_DOCS_DIR}/cpp)
 endif (DOXYGEN_FOUND)
+
+if (USE_FTLC)
+  # FTLC links only what it compiles: no prebuilt .o/.a/.so (see ftlc/docs/differences.md). The libraries
+  # build, but every executable here needs SDL2 and GLESv2, which exist only as system shared libraries,
+  # so the test and example programs cannot be linked. Build the libraries and stop there.
+  message (STATUS "${PROJECT_NAME} FTLC: libraries only, tests and examples need SDL2/GLESv2 which FTLC cannot link")
+  enable_testing ()
+  add_subdirectory (ports/glutess2)
+  add_subdirectory (src)
+  return()
+endif()
 
 if (BUILD_TESTING)
   enable_testing ()
