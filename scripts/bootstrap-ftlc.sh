@@ -3,7 +3,8 @@
 # Builds the ftlc submodule's compiler, once, and leaves it at ftlc/build/bin/ftlc for the
 # release-ftlc preset to use. A later build finds it there and does nothing.
 #
-# ftlc compiles itself, so the only thing a C++ compiler is needed for is the first one:
+# ftlc compiles itself, so any ftlc that works here builds it: the one from an earlier build, or one
+# on the PATH. Only where there is none, or it fails, is a C++ compiler needed for the first one:
 #
 #   g++ -O0  ->  stage0   a working compiler, unoptimized and slow
 #   stage0   ->  stage1   the compiler the build uses, optimized by stage0
@@ -45,43 +46,69 @@ elif [ -x $out ] ; then
     echo "bootstrap-ftlc: $ftlcdir/src is newer than $out, building again"
 fi
 
+cd $ftlcdir
+mkdir -p build/gen build/bin
+march=${FTLC_MARCH:+-march=$FTLC_MARCH}
+
+# Whether $1 is an ftlc that can build here: not only starts, but compiles a program that runs.
+works() {
+    [ -x "$1" ] && "$1" --version 2>/dev/null | grep -q '^ftlc ' || return 1
+    echo '#include <string>
+          int main(int argc, char**) { return std::to_string(argc) == "1" ? 0 : 1; }' > build/try.cpp
+    rm -f build/try
+    "$1" -std=c++23 $march build/try.cpp -o build/try >/dev/null 2>&1 && ./build/try
+}
+
+# The two tools that generate sources, built with the command given.
+tools() {
+    echo "bootstrap-ftlc: mkembed" &&
+    "$@" -std=c++23 -w src/tools/mkembed.cpp -o build/mkembed &&
+    ./build/mkembed src build/gen &&
+    echo "bootstrap-ftlc: mkimage" &&
+    "$@" -std=c++23 -w -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage &&
+    ./build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
+}
+
+# The compiler the build uses, built with the ftlc given.
+stage1() {
+    echo "bootstrap-ftlc: stage1, for ${FTLC_MARCH:-the default CPU}" &&
+    rm -f build/stage1 &&
+    "$1" -std=c++23 -O3 -w $march -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1 &&
+    works build/stage1
+}
+
+install() {
+    rm -f $stamp
+    cp build/stage1 $out
+    echo "$FTLC_MARCH" > $stamp
+    echo "bootstrap-ftlc: $out ready ($($out --version 2>&1 | head -1))"
+    exit 0
+}
+
+for ftlc in $out "`command -v ftlc || true`" build/stage0 ; do
+    works "$ftlc" || continue
+    echo "bootstrap-ftlc: building with $ftlc ($("$ftlc" --version 2>&1 | head -1))"
+    if tools "$ftlc" $march && stage1 "$ftlc" ; then
+        install
+    fi
+    echo "bootstrap-ftlc: $ftlc could not build it"
+done
+
 CXX=${CXX_BOOTSTRAP:-g++}
 if ! $CXX --version >/dev/null 2>&1 ; then
-    echo "ERROR: no $CXX to build the first compiler with. GCC 14 or later, or set CXX_BOOTSTRAP."
+    echo "ERROR: no working ftlc and no $CXX to build the first compiler with."
+    echo "       Install ftlc, or GCC 14 or later, or set CXX_BOOTSTRAP."
     exit 1
 fi
 
-cd $ftlcdir
-mkdir -p build/gen build/bin
+echo "bootstrap-ftlc: building with $CXX ($($CXX --version | head -1))"
+tools $CXX -O0
 
-echo "bootstrap-ftlc: $($CXX --version | head -1)"
-echo "bootstrap-ftlc: [1/4] mkembed"
-$CXX -std=c++23 -O0 -w src/tools/mkembed.cpp -o build/mkembed
-./build/mkembed src build/gen
-
-echo "bootstrap-ftlc: [2/4] mkimage"
-$CXX -std=c++23 -O0 -w -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage
-./build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
-
-# The one slow step. -O0 keeps it inside about 5 GB; -O1 wants more than a 7 GB machine has. Any
-# ftlc that starts here can do stage0's job, so skip it when there is one; remove build/bin/ftlc and
-# build/stage0 to begin from $CXX again.
-if $out --version >/dev/null 2>&1 ; then
-    stage0=$out
-    echo "bootstrap-ftlc: [3/4] stage0 not needed, using the ftlc already built"
-elif [ -x build/stage0 ] && [ -z "`find src -newer build/stage0 -print -quit`" ] ; then
-    stage0=build/stage0
-    echo "bootstrap-ftlc: [3/4] stage0 is up to date"
-else
-    stage0=build/stage0
-    echo "bootstrap-ftlc: [3/4] stage0, with $CXX -- a few minutes, and the memory-hungry step"
-    $CXX -std=c++23 -O0 -w -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage0
+# The one slow step. -O0 keeps it inside about 5 GB; -O1 wants more than a 7 GB machine has.
+echo "bootstrap-ftlc: stage0, with $CXX -- a few minutes, and the memory-hungry step"
+$CXX -std=c++23 -O0 -w -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage0
+if stage1 build/stage0 ; then
+    install
 fi
-
-echo "bootstrap-ftlc: [4/4] stage1, with stage0, for ${FTLC_MARCH:-the default CPU}"
-$stage0 -std=c++23 -O3 -w ${FTLC_MARCH:+-march=$FTLC_MARCH} -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1
-
-rm -f $stamp
-cp build/stage1 $out
-echo "$FTLC_MARCH" > $stamp
-echo "bootstrap-ftlc: $out ready ($($out --version 2>&1 | head -1))"
+echo "ERROR: could not build ftlc for ${FTLC_MARCH:-the default CPU}"
+exit 1
