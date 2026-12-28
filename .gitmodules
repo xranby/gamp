@@ -7,3 +7,7 @@
 [submodule "typecast2"]
 	path = typecast2
 	url = ../typecast2
+[submodule "ftlc"]
+	path = ftlc
+	url = ../ftlc
+	branch = ftlc-gamp-build

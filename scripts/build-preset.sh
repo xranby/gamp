@@ -47,6 +47,13 @@ buildit() {
     fi
 
     cd $rootdir
+
+    # The ftlc presets compile with the ftlc submodule's own compiler, which has to exist before
+    # cmake looks for it. Built once with g++, reused after that.
+    case $preset_name in
+        *ftlc*) $sdir/bootstrap-ftlc.sh || return 1 ;;
+    esac
+
     rm -rf $dist_dir dist/${preset_name}
     rm -rf $build_dir
     mkdir -p $build_dir
