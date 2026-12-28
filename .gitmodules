@@ -9,5 +9,5 @@
 	url = ../typecast2
 [submodule "ftlc"]
 	path = ftlc
-	url = ../ftlc
+	url = https://github.com/xranby/ftlc
 	branch = ftlc-gamp-build
