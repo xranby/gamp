@@ -223,7 +223,7 @@ Following debug presets are defined in `CMakePresets.json`
   - needs no arm64 packages here; the arm64 machine needs `libsdl2-2.0-0`, `libgles2` and `libgl1`
 
 The build target `openjdk-ftlc` builds OpenJDK 25 with the `ftlc` submodule: the `java` launcher, the VM and the core native
-libraries. The VM has `ftlc` in it and uses it as a JIT compiler for methods that compute.
+libraries. The VM has `ftlc`'s code generator in it, and uses it as a JIT compiler for methods that compute.
 - run `cmake --build --preset release-ftlc --target openjdk-ftlc`, or `scripts/build-openjdk-ftlc.sh`
 - the result is in `dist/openjdk-ftlc-linux-amd64/jdk`; `java -XX:+PrintFtlc` tells what `ftlc` compiles
 - for x86-64 Linux; needs JDK 25.0.5.1 (`openjdk-25-jdk`), `python3`, `make`, `autoconf`, `gcc`, `libasound2-dev`,

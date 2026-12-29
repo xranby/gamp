@@ -17,7 +17,7 @@ rootdir=`dirname $sdir`
 
 url=https://github.com/xranby/jdk
 branch=jdk25-ftlc
-revision=42b9c27f5004ca6f351b9472f927e39044a9c329
+revision=86caedeaf0cb808d88a9592b47caf28adc18e0a9
 
 if [ "`uname -sm`" != "Linux x86_64" ] ; then
     echo "ERROR: openjdk-ftlc builds for x86-64 Linux, there"
@@ -57,4 +57,13 @@ else
     fi
 fi
 
-FTLC=$rootdir/ftlc/build/bin/ftlc $src/make/ftlc/build.sh -o $rootdir/dist/openjdk-ftlc-linux-amd64
+# ftlc's optimizer and code generator as a library, for the VM.
+ftlc=$rootdir/ftlc/build/bin/ftlc
+jit=$rootdir/ftlc/build/libftlcjit.so
+if [ ! -f $jit ] || [ $ftlc -nt $jit ] ; then
+    echo "build-openjdk-ftlc: libftlcjit.so"
+    (cd $rootdir/ftlc && $ftlc -std=c++23 -O3 -w -DFTLC_JIT -fvisibility=hidden -Isrc -Ibuild/gen src/unity.cpp \
+        -shared -Wl,-soname,libftlcjit.so -o $jit)
+fi
+
+FTLC=$ftlc FTLC_JIT=$jit $src/make/ftlc/build.sh -o $rootdir/dist/openjdk-ftlc-linux-amd64
