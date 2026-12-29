@@ -151,6 +151,16 @@ if (DOXYGEN_FOUND)
   add_custom_target(doc DEPENDS ${gamp_DOCS_DIR}/cpp)
 endif (DOXYGEN_FOUND)
 
+# OpenJDK 25 built by the ftlc submodule, with ftlc in its VM as a JIT compiler. Only when asked for:
+# it fetches OpenJDK's source, and takes a while. See scripts/build-openjdk-ftlc.sh.
+if (CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_HOST_SYSTEM_PROCESSOR STREQUAL "x86_64")
+  add_custom_target(openjdk-ftlc
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/build-openjdk-ftlc.sh
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Building OpenJDK with ftlc" USES_TERMINAL VERBATIM
+  )
+endif ()
+
 if (BUILD_TESTING)
   enable_testing ()
   # add_subdirectory (jaulib)
