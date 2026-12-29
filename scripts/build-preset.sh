@@ -17,6 +17,11 @@ else
     return 1
 fi
 
+# Cross-built, not for this machine.
+case $preset_name in
+    *-arm64) tripleid="linux-arm64" ;;
+esac
+
 logfile=$rootdir/${bname}-${preset_name}-${tripleid}.log
 rm -f $logfile
 
@@ -52,16 +57,21 @@ buildit() {
     # cmake looks for it. Built once with g++, reused after that.
     case $preset_name in
         *ftlc*)
+            . $sdir/ftlc-march.sh
+            [ -n "$FTLC_MARCH" ] && export FTLC_MARCH
+            $sdir/bootstrap-ftlc.sh || return 1 ;;
+    esac
+    case $preset_name in
+        *ftlc-arm64)
+            $sdir/bootstrap-ftlc-arm64.sh || return 1 ;;
+        *ftlc*)
             # What it compiles needs the same -march as the compiler itself; cmake takes the initial
             # flags from the environment.
-            . $sdir/ftlc-march.sh
             if [ -n "$FTLC_MARCH" ] ; then
-                export FTLC_MARCH
                 export CFLAGS="$CFLAGS -march=$FTLC_MARCH"
                 export CXXFLAGS="$CXXFLAGS -march=$FTLC_MARCH"
                 echo "ftlc -march=$FTLC_MARCH"
-            fi
-            $sdir/bootstrap-ftlc.sh || return 1 ;;
+            fi ;;
     esac
 
     rm -rf $dist_dir dist/${preset_name}
@@ -73,6 +83,9 @@ buildit() {
     ${time_cmd} cmake --build --preset ${preset_name} --target install --parallel
     if [ $? -eq 0 ] ; then
         echo "BUILD SUCCESS $bname, preset $preset_name, $tripleid"
+        case $preset_name in
+            *-arm64) return 0 ;; # no tests, they would not run here
+        esac
         ${time_cmd} cmake --build --preset ${preset_name} --target test
         if [ $? -eq 0 ] ; then
             echo "TEST SUCCESS $bname, preset $preset_name, $tripleid"

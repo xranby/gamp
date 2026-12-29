@@ -101,6 +101,18 @@
         "CMAKE_CXX_COMPILER": "${sourceDir}/ftlc/build/bin/ftlc",
         "USE_LIBUNWIND": "OFF"
       }
+    },
+    {
+      "name": "release-ftlc-arm64",
+      "inherits": "release-ftlc",
+      "displayName": "Release cross-built for arm64 Linux (ftlc, C++23)",
+      "binaryDir": "${sourceDir}/build/release-ftlc-arm64",
+      "toolchainFile": "${sourceDir}/cmake/toolchain-ftlc-arm64.cmake",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "${sourceDir}/ftlc/build/cross/arm64/ftlc",
+        "CMAKE_CXX_COMPILER": "${sourceDir}/ftlc/build/cross/arm64/ftlc",
+        "BUILD_TESTING": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -131,6 +143,10 @@
     {
       "name": "release-ftlc",
       "configurePreset": "release-ftlc"
+    },
+    {
+      "name": "release-ftlc-arm64",
+      "configurePreset": "release-ftlc-arm64"
     }
   ],
   "testPresets": [

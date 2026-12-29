@@ -213,6 +213,14 @@ Following debug presets are defined in `CMakePresets.json`
   - compiler: `clang / emscripten`
   - disabled `clang-tidy`
   - needs to be run by `emcmake`
+- `release-ftlc`
+  - compiler: `ftlc`, built from the submodule
+  - to be run by `scripts/build-preset.sh`, which builds the compiler first
+- `release-ftlc-arm64`
+  - inherits from `release-ftlc`
+  - cross-builds the library and all examples for arm64 Linux, without tests
+  - run `scripts/build-preset.sh release-ftlc-arm64`, the result is in `dist/release-ftlc-linux-arm64-gcc`
+  - needs no arm64 packages here; the arm64 machine needs `libsdl2-2.0-0`, `libgles2` and `libgl1`
 
 Kick-off the workflow by e.g. using preset `release-gcc` to configure, build, test, install and building documentation.
 You may skip `install` and `doc` by dropping it from `--target`.
