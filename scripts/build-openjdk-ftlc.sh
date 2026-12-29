@@ -17,7 +17,7 @@ rootdir=`dirname $sdir`
 
 url=https://github.com/xranby/jdk
 branch=jdk25-ftlc
-revision=86caedeaf0cb808d88a9592b47caf28adc18e0a9
+revision=6da8b1faefcc088d8d15068007199b70b860a2c4
 
 if [ "`uname -sm`" != "Linux x86_64" ] ; then
     echo "ERROR: openjdk-ftlc builds for x86-64 Linux, there"
