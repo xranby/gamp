@@ -103,9 +103,21 @@ static void on_window_resized(Window* win, int wwidth, int wheight, const jau::f
     }
     window_size.set(wwidth, wheight);
 
+#if defined(__EMSCRIPTEN__)
+    // SDL gives the canvas as many pixels as the display has for it, i.e. by the display's scale and the zoom of the page.
+    // Hence ask for it, a page may not have told via set_window_size(..).
+    if( 0 != ( SDL_GetWindowFlags(sdl_win) & SDL_WINDOW_OPENGL ) && wwidth > 0 && wheight > 0 ) {
+        int pwidth = 0, pheight = 0;
+        SDL_GL_GetDrawableSize(sdl_win, &pwidth, &pheight);
+        if( pwidth > 0 && pheight > 0 ) {
+            devicePixelRatio.x = static_cast<float>(pwidth) / static_cast<float>(wwidth);
+            devicePixelRatio.y = static_cast<float>(pheight) / static_cast<float>(wheight);
+        }
+    }
+#endif
     // jau_fprintf_td(stdout, "SDL: Couldn't fetch renderer (window resize): %s\n", SDL_GetError());
-    int fb_width = static_cast<int>(static_cast<float>(wwidth) * devicePixelRatio.x);
-    int fb_height = static_cast<int>(static_cast<float>(wheight) * devicePixelRatio.y);
+    int fb_width = static_cast<int>(std::lround(static_cast<float>(wwidth) * devicePixelRatio.x));
+    int fb_height = static_cast<int>(std::lround(static_cast<float>(wheight) * devicePixelRatio.y));
     if( verbose ) {
         jau_fprintf_td(stdout, "Window::resized: DevicePixelRatio Size %f x %f -> %d x %d\n",
                    devicePixelRatio.x, devicePixelRatio.y, fb_width, fb_height);
