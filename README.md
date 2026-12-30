@@ -223,6 +223,13 @@ Following debug presets are defined in `CMakePresets.json`
   - run `scripts/build-preset.sh release-ftlc-arm64`, the result is in `dist/release-ftlc-linux-arm64-gcc`
   - needs no arm64 packages here; the arm64 machine needs `libsdl2-2.0-0`, `libgles2` and `libgl1`
 
+### A greeting for 2027
+The example `NewYear2027` is a lotus of NURBS curves to breathe with, six times a minute, and 2027 lights. `H` starts a tour of what
+is behind it: its history, how curves are drawn, and `ftlc` that compiles formulas for the lights while they move.
+- run `build/release-ftlc/examples/NewYear2027`; `-flow FILE` takes a formula of yours, and compiles it whenever the file is saved
+- the same for JavaFX, where the formula is typed in: `java --enable-native-access=ALL-UNNAMED -cp javafx-gamp.jar:test Main NewYear`
+  in `dist/openjfx-ftlc`, which the build target `openjfx-ftlc` makes
+
 ### Without X11 or Wayland
 On a Linux console `gamp` uses the whole display, with keyboard, mouse, touchpad and touchscreen.
 - log in on the console and start the program there: systemd's `logind` then grants the input devices, which otherwise only root and the group `input` may use

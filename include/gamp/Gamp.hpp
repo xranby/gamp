@@ -211,6 +211,10 @@ namespace gamp {
  *
  * Prints the events of keyboard, mouse and touch, see gamp::set_pointer_visible().
  */
+/** \example NewYear2027.cpp
+ *
+ * A greeting for 2027 by NURBS curves, with a tour of how it is made, and formulas that ftlc compiles while it runs.
+ */
 /** \example GearsES2.cpp
  * This C++ example uses the simple Launcher01.hpp mainloop framework integration. It creates a window, provides
  * keyboard and pointer interaction including picking, rotate & drag. It
