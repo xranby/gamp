@@ -224,9 +224,10 @@ Following debug presets are defined in `CMakePresets.json`
   - needs no arm64 packages here; the arm64 machine needs `libsdl2-2.0-0`, `libgles2` and `libgl1`
 
 ### A greeting for 2027
-The example `NewYear2027` is a lotus of NURBS curves to breathe with, six times a minute, and 2027 lights. `H` starts a tour of what
-is behind it: its history, how curves are drawn, and `ftlc` that compiles formulas for the lights while they move.
-- run `build/release-ftlc/examples/NewYear2027`; `-flow FILE` takes a formula of yours, and compiles it whenever the file is saved
+The example `NewYear2027` is a lotus on a pond at night, to breathe with, and 2027 fireflies. The breath and the music, which is made
+as it goes, begin fast and become slow. `D` lets a drop fall, whose wave shows the triangles and formulas behind the picture. `H` starts
+a tour of what is behind it: its history, how curves are drawn, and `ftlc` that compiles formulas for the lights while they move.
+- run `build/release-ftlc/examples/NewYear2027`; `-flow FILE` takes a formula of yours, and compiles it whenever the file is saved; `-quiet` is without music, and `-detail 1` for slow graphics
 - the same for JavaFX, where the formula is typed in: `java --enable-native-access=ALL-UNNAMED -cp javafx-gamp.jar:test Main NewYear`
   in `dist/openjfx-ftlc`, which the build target `openjfx-ftlc` makes
 
