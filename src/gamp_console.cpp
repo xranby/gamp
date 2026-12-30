@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,9 @@
 #include <unistd.h>
 
 #include <SDL2/SDL.h>
+// Only KMSDRM's part is used, and X11's headers need not be there. The size of SDL_SysWMinfo is the same.
+#undef SDL_VIDEO_DRIVER_X11
+#include <SDL2/SDL_syswm.h>
 
 namespace {
 
@@ -144,6 +148,24 @@ class Logind {
             m_unref_msg(reply);
         }
         m_free_error(&e);
+    }
+    /** Asks for another console to be seen. */
+    bool switchTo(unsigned vt) {
+        if( !isOpen() ) {
+            return false;
+        }
+        sd_bus_error e{};
+        sd_bus_message* reply = nullptr;
+        // Only the first seat has consoles.
+        const int r = m_call(m_bus, service, "/org/freedesktop/login1/seat/seat0", "org.freedesktop.login1.Seat", "SwitchTo",
+                             &e, &reply, "u", vt);
+        if( r < 0 ) {
+            fprintf(stderr, "gamp: no switch to console %u: %s\n", vt, e.message ? e.message : strerror(-r));
+            m_free_error(&e);
+            return false;
+        }
+        m_unref_msg(reply);
+        return true;
     }
     /** Signals are not used, a device that was taken away tells by itself. They only must not pile up. */
     void drain() {
@@ -316,6 +338,129 @@ SDL_Scancode to_scancode(int key) noexcept {
 }
 
 //
+// The display, which SDL has opened, and which is lent to other consoles
+//
+
+// Of drm/drm.h and drm/drm_mode.h, which not every compiler here comes with
+struct DrmMode { uint32_t clock; uint16_t sizes[10]; uint32_t refresh, flags, type; char name[32]; };
+struct DrmCrtc { uint64_t connectors; uint32_t connector_count, id, fb, x, y, gamma_size, mode_valid; DrmMode mode; };
+struct DrmResources { uint64_t fbs, crtcs, connectors, encoders; uint32_t fb_count, crtc_count, connector_count, encoder_count, limits[4]; };
+struct DrmConnector {
+    uint64_t encoders, modes, props, prop_values;
+    uint32_t mode_count, prop_count, encoder_count, encoder, id, type, type_id, connection, width, height, subpixel, pad;
+};
+struct DrmEncoder { uint32_t id, type, crtc, possible_crtcs, possible_clones; };
+static_assert(sizeof(DrmMode) == 68 && sizeof(DrmCrtc) == 104 && sizeof(DrmResources) == 64 && sizeof(DrmConnector) == 80 &&
+              sizeof(DrmEncoder) == 20);
+constexpr unsigned long drm_set_master = _IO('d', 0x1e), drm_drop_master = _IO('d', 0x1f);
+constexpr unsigned long drm_resources = _IOWR('d', 0xA0, DrmResources), drm_get_crtc = _IOWR('d', 0xA1, DrmCrtc),
+                        drm_set_crtc = _IOWR('d', 0xA2, DrmCrtc), drm_encoder = _IOWR('d', 0xA6, DrmEncoder),
+                        drm_connector = _IOWR('d', 0xA7, DrmConnector);
+
+class Display {
+    struct Shown { DrmCrtc crtc; std::vector<uint32_t> connectors; };
+    int m_fd = -1;
+    std::vector<Shown> m_shown;
+
+    static int call(int fd, unsigned long what, void* arg) noexcept {
+        int r;
+        do {
+            r = ioctl(fd, what, arg);
+        } while( r < 0 && ( EINTR == errno || EAGAIN == errno ) );
+        return r;
+    }
+
+    /** Notes what is shown where. */
+    void note() {
+        m_shown.clear();
+        uint32_t ids[32] = {};
+        DrmResources res{};
+        res.connectors = uint64_t(reinterpret_cast<uintptr_t>(ids));  // NOLINT
+        res.connector_count = 32;
+        if( call(m_fd, drm_resources, &res) < 0 ) {
+            return;
+        }
+        for(uint32_t i = 0; i < std::min(res.connector_count, 32U); ++i) {
+            DrmMode mode{};
+            DrmConnector c{};
+            c.id = ids[i];
+            c.modes = uint64_t(reinterpret_cast<uintptr_t>(&mode));  // NOLINT
+            c.mode_count = 1;  // with none it would ask the monitor, which takes long
+            DrmEncoder e{};
+            if( call(m_fd, drm_connector, &c) < 0 || !c.encoder ) {
+                continue;
+            }
+            e.id = c.encoder;
+            if( call(m_fd, drm_encoder, &e) < 0 || !e.crtc ) {
+                continue;
+            }
+            const auto same = std::find_if(m_shown.begin(), m_shown.end(), [&](const Shown& s) { return s.crtc.id == e.crtc; });
+            if( same != m_shown.end() ) {
+                same->connectors.push_back(ids[i]);
+                continue;
+            }
+            Shown s{};
+            s.crtc.id = e.crtc;
+            if( call(m_fd, drm_get_crtc, &s.crtc) >= 0 && s.crtc.mode_valid && s.crtc.fb ) {
+                s.connectors.push_back(ids[i]);
+                m_shown.push_back(std::move(s));
+            }
+        }
+    }
+
+  public:
+    /** Lets others draw. */
+    bool leave(SDL_Window* w) {
+        m_fd = -1;
+#if defined(SDL_VIDEO_DRIVER_KMSDRM)
+        SDL_SysWMinfo info;
+        SDL_VERSION(&info.version);
+        if( w && SDL_GetWindowWMInfo(w, &info) && SDL_SYSWM_KMSDRM == info.subsystem ) {
+            m_fd = info.info.kmsdrm.drm_fd;
+        }
+#endif
+        if( m_fd < 0 ) {
+            return !w;  // without a window SDL has nothing open
+        }
+        note();
+        if( call(m_fd, drm_drop_master, nullptr) < 0 ) {
+            fprintf(stderr, "gamp: cannot leave the display to another console: %s\n", strerror(errno));
+            return false;
+        }
+        return true;
+    }
+    /** Shows again what was seen. False if somebody else still has the display. */
+    bool enter() {
+        if( m_fd < 0 ) {
+            return true;
+        }
+        if( call(m_fd, drm_set_master, nullptr) < 0 ) {
+            return false;
+        }
+        for(Shown& s : m_shown) {
+            s.crtc.connectors = uint64_t(reinterpret_cast<uintptr_t>(s.connectors.data()));  // NOLINT
+            s.crtc.connector_count = uint32_t(s.connectors.size());
+            if( call(m_fd, drm_set_crtc, &s.crtc) < 0 ) {
+                fprintf(stderr, "gamp: cannot show the picture again: %s\n", strerror(errno));
+            }
+        }
+        return true;
+    }
+};
+
+/** The number of the console that is seen, or 0. */
+unsigned seen_console() noexcept {
+    const int fd = ::open("/sys/class/tty/tty0/active", O_RDONLY | O_CLOEXEC);
+    if( fd < 0 ) {
+        return 0;
+    }
+    char s[16] = "";
+    const ssize_t n = read(fd, s, sizeof(s) - 1);
+    ::close(fd);
+    return n > 3 && strncmp(s, "tty", 3) == 0 ? unsigned(strtoul(s + 3, nullptr, 10)) : 0;
+}
+
+//
 // The devices
 //
 
@@ -363,6 +508,12 @@ Uint32 last_press = 0;
 int last_x = 0, last_y = 0;
 Uint8 clicks = 1;
 SDL_FingerID mouse_finger = -1;
+Display display;
+std::mutex display_lock;     // held during a swap, and while the display changes hands
+bool away = false;           // another console is seen, or will be soon. Written with the lock.
+bool gone = false;           // it has been seen since
+unsigned own_console = 0;
+Uint32 away_since = 0, last_look = 0;
 
 SDL_Window* target() noexcept {
     SDL_Window* w = SDL_GetKeyboardFocus();
@@ -444,6 +595,68 @@ void text(SDL_Window* w, uint32_t c) noexcept {
     SDL_PushEvent(&e);
 }
 
+/** Returns false if the display has to stay ours. */
+bool leave(SDL_Window* w) noexcept {
+    const std::lock_guard<std::mutex> guard(display_lock);
+    if( !display.leave(w) ) {
+        return false;
+    }
+    away = true;
+    gone = false;
+    away_since = SDL_GetTicks();
+    return true;
+}
+
+void enter(SDL_Window* w) noexcept {
+    {
+        const std::lock_guard<std::mutex> guard(display_lock);
+        if( !display.enter() ) {
+            return;  // soon
+        }
+        away = false;
+    }
+    last_scan = SDL_GetTicks() - 10000;  // the devices are ours again as well
+    SDL_SetCursor(nullptr);              // draws it again
+    if( w ) {
+        // What was drawn meanwhile has not been seen.
+        SDL_Event e{};
+        e.type = SDL_WINDOWEVENT;
+        e.window.windowID = SDL_GetWindowID(w);
+        e.window.event = SDL_WINDOWEVENT_EXPOSED;
+        SDL_PushEvent(&e);
+    }
+}
+
+/** Follows the console that is seen. */
+void look(SDL_Window* w) noexcept {
+    const Uint32 now = SDL_GetTicks();
+    if( !own_console || now - last_look < 50 ) {
+        return;
+    }
+    last_look = now;
+    const unsigned seen = seen_console();
+    if( !seen ) {
+        return;
+    }
+    if( seen != own_console ) {
+        if( !away ) {
+            leave(w);  // somebody else switched
+        }
+        gone = true;
+    } else if( away && ( gone || now - away_since > 2000 ) ) {
+        enter(w);
+    }
+}
+
+void switch_to(SDL_Window* w, unsigned vt) noexcept {
+    if( away || !own_console || vt == own_console || !leave(w) ) {
+        return;
+    }
+    if( !logind.switchTo(vt) ) {
+        enter(w);
+    }
+}
+
 void key(SDL_Window* w, int code, int value) noexcept {
     if( code < 0 || code >= KEY_CNT || ( value == 0 && !pressed[code] ) ) {
         return;
@@ -460,6 +673,16 @@ void key(SDL_Window* w, int code, int value) noexcept {
         q.type = SDL_QUIT;
         SDL_PushEvent(&q);
         return;
+    }
+    // Nor does it switch by itself.
+    if( ctrl && ( alt || altgr ) && ( ( KEY_F1 <= code && code <= KEY_F10 ) || KEY_F11 == code || KEY_F12 == code ) ) {
+        if( value == 1 ) {
+            switch_to(w, unsigned(code <= KEY_F10 ? code - KEY_F1 + 1 : code - KEY_F11 + 11));
+        }
+        if( value ) {
+            pressed[code] = false;  // the program does not get to know of it
+            return;
+        }
     }
     const SDL_Scancode sc = to_scancode(code);
     if( SDL_SCANCODE_UNKNOWN == sc ) {
@@ -801,6 +1024,11 @@ void gamp::console::open() noexcept {
         logind.close();
         return;
     }
+    const char* vt = getenv("XDG_VTNR");
+    own_console = vt ? unsigned(strtoul(vt, nullptr, 10)) : 0;
+    if( !own_console ) {
+        own_console = seen_console();
+    }
     active = true;
     scan();
 }
@@ -809,11 +1037,16 @@ void gamp::console::poll() noexcept {
     if( !active ) {
         return;
     }
+    SDL_Window* const w = target();
+    look(w);
     if( SDL_GetTicks() - last_scan > 2000 ) {
         logind.drain();
-        scan();
+        if( !away ) {
+            scan();
+        } else {
+            last_scan = SDL_GetTicks();
+        }
     }
-    SDL_Window* const w = target();
     for(size_t i = 0; i < devices.size(); ) {
         struct input_event e[64];
         ssize_t n;
@@ -853,11 +1086,26 @@ void gamp::console::close() noexcept {
     active = false;
 }
 
+bool gamp::console::may_swap() noexcept {
+    display_lock.lock();
+    if( !away ) {
+        return true;
+    }
+    display_lock.unlock();
+    // Nobody sees it, so the program need not hurry.
+    SDL_Delay(50);
+    return false;
+}
+
+void gamp::console::swapped() noexcept { display_lock.unlock(); }
+
 #else
 
 void gamp::console::prepare() noexcept { }
 void gamp::console::open() noexcept { }
 void gamp::console::poll() noexcept { }
 void gamp::console::close() noexcept { }
+bool gamp::console::may_swap() noexcept { return true; }
+void gamp::console::swapped() noexcept { }
 
 #endif

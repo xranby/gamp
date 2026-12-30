@@ -18,6 +18,7 @@
 #include <gamp/render/gl/GLVersionNum.hpp>
 #include <gamp/wt/Capabilities.hpp>
 #include <gamp/wt/Window.hpp>
+#include "gamp_console.hpp"
 #include <memory>
 
 #include <SDL2/SDL.h>
@@ -254,7 +255,11 @@ void Window::setRenderViewport(const jau::math::Recti &viewport) {
 
 bool Window::surfaceSwap() noexcept {
     if( isValid() ) {
+        if( !gamp::console::may_swap() ) {
+            return false;  // another console is seen
+        }
         SDL_GL_SwapWindow(reinterpret_cast<SDL_Window*>(windowHandle()));  // NOLINT
+        gamp::console::swapped();
         return true;
     }
     return false;

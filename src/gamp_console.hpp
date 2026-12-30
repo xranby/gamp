@@ -26,6 +26,12 @@ namespace gamp::console {
     /** Posts the pending input as SDL events. */
     void poll() noexcept;
     void close() noexcept;
+    /**
+     * To be called before a buffer swap, by any thread. False if another console is seen, and the display is not ours:
+     * then it has waited a little, and there must be no swap. Otherwise swapped() is to follow.
+     */
+    bool may_swap() noexcept;
+    void swapped() noexcept;
 }
 
 #endif /* GAMP_CONSOLE_HPP_ */

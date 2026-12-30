@@ -227,6 +227,7 @@ Following debug presets are defined in `CMakePresets.json`
 On a Linux console `gamp` uses the whole display, with keyboard, mouse, touchpad and touchscreen.
 - log in on the console and start the program there: systemd's `logind` then grants the input devices, which otherwise only root and the group `input` may use
 - `Control-Alt-Backspace` closes the program, as `Control-C` does not reach the terminal meanwhile
+- `Control-Alt-F1` to `Control-Alt-F12` switch to another console; the program goes on without being seen, at up to 20 frames per second
 - `GAMP_POINTER=hidden` in the environment, or `gamp::set_pointer_visible(false)`, hides the mouse pointer, e.g. for a touchscreen; for OpenJFX `-Dgamp.pointer=false`
 - `GAMP_CONSOLE_DEBUG=1` tells which devices are used and what they report; the example `Input01` prints the events
 
