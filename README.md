@@ -215,6 +215,7 @@ Following debug presets are defined in `CMakePresets.json`
   - needs to be run by `emcmake`
 - `release-ftlc`
   - compiler: `ftlc`, built from the submodule
+  - compiles and links each example in one pass, together with the library's sources; `-DGAMP_EXAMPLES_ONE_PASS=OFF` for object files
   - to be run by `scripts/build-preset.sh`, which builds the compiler first
 - `release-ftlc-arm64`
   - inherits from `release-ftlc`
