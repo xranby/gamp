@@ -234,6 +234,18 @@ methods that compute.
 - arguments of the script are for OpenJDK's `configure`: `--enable-headless-only` needs fewer packages
 - the VM has the C1 compiler and all garbage collectors, but not C2, Flight Recorder or class data archives
 
+The build target `openjfx-ftlc` builds OpenJFX 25 on `gamp`: its window, input and text drawn by NURBS curves, with all native
+code compiled by the `ftlc` submodule. The result is one jar for the class path of a Java 25 application.
+- run `cmake --build --preset release-ftlc --target openjfx-ftlc`, or `scripts/build-openjfx-ftlc.sh`
+- the result is `dist/openjfx-ftlc/javafx-gamp.jar`, with the native libraries for x86-64 and arm64 Linux; its `README.md` tells how to use it
+- target `openjfx-ftlc-arm64`, or `--arch aarch64`, cross-compiles for arm64 only, such as a Raspberry Pi 3B+, into
+  `dist/openjfx-ftlc-linux-arm64`; `-DGAMP_OPENJFX_ARCH=amd64`, `aarch64` or `all` chooses for `openjfx-ftlc`
+- `-DGAMP_OPENJFX_ARM64_COMPILER=ON`, or `--compiler`, adds `ftlc` as an arm64 program, to compile with on the arm64 computer
+- `scripts/build-openjfx-ftlc.sh natives jar` does only the native code again, in seconds
+- on x86-64 Linux; needs a JDK 25 and for Gradle one of 17 to 24 (`openjdk-25-jdk`, `openjdk-21-jdk`), `pkg-config`, `libgtk-3-dev`, `libxtst-dev`,
+  `libpango1.0-dev`, `libfreetype-dev`, `libsdl2-dev`, `libgles-dev`, `libegl-dev`, `libgl-dev`, `libx11-dev`; no arm64 packages
+- the arm64 computer needs Java 25, `libsdl2-2.0-0`, `libgles2`, `libegl1`, `libgbm1`, `libgl1-mesa-dri` and `libpangoft2-1.0-0`
+
 Kick-off the workflow by e.g. using preset `release-gcc` to configure, build, test, install and building documentation.
 You may skip `install` and `doc` by dropping it from `--target`.
 

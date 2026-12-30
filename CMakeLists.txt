@@ -159,6 +159,21 @@ if (CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_HOST_SYSTEM_PROCESSOR STRE
     WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     COMMENT "Building OpenJDK with ftlc" USES_TERMINAL VERBATIM
   )
+  # OpenJFX 25 on gamp, by the ftlc submodule. See scripts/build-openjfx-ftlc.sh.
+  # openjfx-ftlc has the native libraries of GAMP_OPENJFX_ARCH, and openjfx-ftlc-arm64 those cross-compiled for arm64.
+  set (GAMP_OPENJFX_ARCH "all" CACHE STRING "Architectures of the target openjfx-ftlc: amd64, aarch64 or all")
+  set_property (CACHE GAMP_OPENJFX_ARCH PROPERTY STRINGS all amd64 aarch64)
+  option (GAMP_OPENJFX_ARM64_COMPILER "Whether openjfx-ftlc-arm64 also makes ftlc as an arm64 program" OFF)
+  add_custom_target(openjfx-ftlc
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/build-openjfx-ftlc.sh --arch ${GAMP_OPENJFX_ARCH}
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Building OpenJFX with ftlc" USES_TERMINAL VERBATIM
+  )
+  add_custom_target(openjfx-ftlc-arm64
+    COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/scripts/build-openjfx-ftlc.sh --arch aarch64 $<$<BOOL:${GAMP_OPENJFX_ARM64_COMPILER}>:--compiler>
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMENT "Building OpenJFX for arm64 with ftlc" USES_TERMINAL VERBATIM COMMAND_EXPAND_LISTS
+  )
 endif ()
 
 if (BUILD_TESTING)
