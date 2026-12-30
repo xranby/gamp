@@ -228,9 +228,11 @@ The example `NewYear2027` tells what gamp stands for and whom it comes from, and
 and 2027 fireflies. The breath and the music, which is made as it goes, begin fast and become slow, and there is more life in it each
 time the story begins again.
 - `D` lets a drop fall, whose wave shows the triangles and formulas behind the picture
-- `T` flies through a tunnel of letters, a thousand million times larger at its end than at its beginning, and as sharp
+- `T` flies through a tunnel of letters, each ring twice as large as the next and as sharp, until it opens to valleys and hills about
+  the lake, where its words can be read
 - `H` starts a tour: the history of gamp, how curves are drawn and shaded in 3D, and `ftlc` compiling formulas for the lights
-- `G` rolls the names of all who are to be thanked, and the free licenses of what they made
+- `G` rolls the names of all who are to be thanked, and the free licenses of what they made, and animals, birds and greater beings come
+  to be greeted
 - it finds out how much detail the computer and its memory have room for; `-detail 1` to `-detail 6` hold it
 - run `build/release-ftlc/examples/NewYear2027`; `-flow FILE` takes a formula of yours, and compiles it whenever the file is saved; `-nointro` begins at the pond, `-quiet` is without music
 - for the web: `emcmake cmake --preset release-wasm`, `cmake --build --preset release-wasm --target NewYear2027`, and a web server for

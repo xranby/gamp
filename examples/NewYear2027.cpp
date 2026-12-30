@@ -9,8 +9,8 @@
  * you can obtain one at https://opensource.org/license/mit/.
  */
 
-// A new year's greeting to breathe with: a lotus on a pond at night, and 2027 fireflies. Its breath begins at ten a minute and
-// slows down to less than five. Now and then something wakes one up, and then lets go for longer: that is how bodies calm down.
+// A new year's greeting to breathe with: a lotus on a pond at night, and 2027 fireflies. Its breath begins at seven a minute and
+// slows down to four. Now and then something wakes one up, and then lets go for longer: that is how bodies calm down.
 //
 // Each time the story begins again there is more life in it: mist, more flowers and dragonflies, then reeds, clouds and rain,
 // and then the sun's rays.
@@ -207,6 +207,26 @@ Contour rounded(float w, float h, float r, bool hole) {
     if( hole ) {
         std::reverse(c.begin() + 1, c.end());
     }
+    return c;
+}
+
+/** A closed line that is round everywhere, but for its corners */
+struct Soft { float x, y; bool corner; };
+Contour soft(const std::vector<Soft>& points, float dx = 0, float dy = 0) {
+    Contour c;
+    float area = 0;
+    for(size_t i = 0; i < points.size(); ++i) {
+        const Soft &a = points[i], &b = points[(i + 1) % points.size()];
+        c.push_back({a.x + dx, a.y + dy, a.corner});
+        if( !a.corner && !b.corner ) {
+            c.push_back({(a.x + b.x) / 2 + dx, (a.y + b.y) / 2 + dy, true});
+        }
+        area += a.x * b.y - b.x * a.y;
+    }
+    if( area < 0 ) {
+        std::reverse(c.begin(), c.end());
+    }
+    std::rotate(c.begin(), std::find_if(c.begin(), c.end(), [](const Corner& q) { return q.on; }), c.end());
     return c;
 }
 
@@ -465,14 +485,15 @@ class Compiler {
 
 const char* const curve_vertex = R"(
 attribute vec4 point;
-uniform vec4 place;   // cosine and sine by the size, and where
+uniform vec4 axes;    // where its x and its y go
+uniform vec2 place;
 uniform vec4 fit;     // from units to the window
 varying vec2 curve;
 varying float height;
 void main() {
     curve = point.zw;
     height = point.y;
-    vec2 p = vec2(point.x * place.x - point.y * place.y, point.x * place.y + point.y * place.x) + place.zw;
+    vec2 p = point.x * axes.xy + point.y * axes.zw + place;
     gl_Position = vec4(p * fit.xy, 0.0, 1.0);
 }
 )";
@@ -906,6 +927,61 @@ uniform float alpha;
 void main() { gl_FragColor = vec4(1.0 - exp(-color * 1.4), 1.0) * alpha; }
 )";
 
+// Hills and valleys about the lake: from its shore outwards, and to both sides. height_at() is the same.
+const char* const hill_vertex = R"(
+attribute vec4 point;      // -1 to 1 about the lake, and 0 to 1 away from it
+uniform mat4 view;
+uniform float mirror, grown;
+varying vec3 here, slope;
+varying vec2 polar;
+float height(float a, float r) {
+    return 0.42 * (r - 8.4) * (1.0 + 0.16 * sin(a * 3.0 + 0.8) + 0.10 * sin(a * 7.0 + r * 0.35)) + 0.35 * sin(a * 5.0 + 0.52 * r) * smoothstep(10.0, 16.0, r)
+         + (1.7 + 1.2 * sin(a * 4.0 + 1.0) + 0.7 * sin(a * 11.0 + r * 0.4)) * smoothstep(21.0, 30.0, r);
+}
+void main() {
+    float a = point.x * 2.05, r = 8.2 + 27.0 * point.y * point.y + 4.0 * point.y, h = height(a, r);
+    float up = (height(a, r + 0.1) - h) * 10.0 * grown, along = (height(a + 0.1 / r, r) - h) * 10.0 * grown;
+    slope = vec3(-up * sin(a) - along * cos(a), 1.0, up * cos(a) - along * sin(a));
+    here = vec3(r * sin(a), h * grown - (1.0 - grown) * 0.4, -r * cos(a));
+    polar = vec2(a, r);
+    gl_Position = view * vec4(here.x, here.y * mirror, here.z, 1.0);
+}
+)";
+const char* const hill_fragment = DERIVATIVES PRECISION NOISE R"(
+varying vec3 here, slope;
+varying vec2 polar;
+uniform vec3 eye;
+uniform float time, dawn, alpha, grown;
+void main() {
+    vec3 n = normalize(slope);
+    vec2 p = here.xz + 60.0;
+    float meadow = 0.6 * cloudy(p * 0.55) + 0.4 * cloudy(p * 2.7), wood = smoothstep(0.52, 0.66, cloudy(p * 0.32 + 11.0)) * smoothstep(12.0, 19.0, polar.y);
+    vec3 c = mix(vec3(0.030, 0.085, 0.070), vec3(0.085, 0.170, 0.095), meadow);
+    c = mix(c, vec3(0.012, 0.040, 0.045), wood * (0.6 + 0.4 * cloudy(p * 5.0)));
+    c *= 0.55 + 1.5 * max(dot(n, normalize(vec3(0.45, 0.62, -0.35))), 0.0);
+    c = mix(c, c * vec3(3.4, 2.1, 1.5), dawn);
+    // The shore is lit by the lake.
+    c += vec3(0.10, 0.20, 0.20) * exp(-abs(polar.y - 8.5) * 2.2);
+    // Lines of the same height, for hills are numbers as well
+    float h = here.y * 1.7, f = abs(fract(h) - 0.5);
+#ifdef GL_OES_standard_derivatives
+    float w = fwidth(h);
+#else
+    // About as much as it is higher one pixel farther up
+    float w = length(eye - here) * 0.0024;
+#endif
+    c += vec3(0.06, 0.34, 0.36) * (1.0 - smoothstep(w * 0.4, w * 1.5, 0.5 - f)) * 0.55 * (1.0 - smoothstep(0.12, 0.5, w));
+    // Somebody is at home.
+    vec2 g = vec2(polar.x * 13.0, polar.y * 0.75) + 40.0, cell = floor(g), o = fract(g) - 0.5 - 0.6 * (vec2(lot(cell), lot(cell + 7.0)) - 0.5);
+    float home = step(0.86, lot(cell + 3.0)) * step(13.5, polar.y);
+    c += vec3(1.0, 0.68, 0.30) * home * (exp(-dot(o, o) * 900.0) * 1.6 + exp(-dot(o, o) * 60.0) * 0.16) * (0.85 + 0.15 * sin(time * 1.7 + lot(cell) * 40.0)) * (1.0 - dawn);
+    float far = length(eye - here), low = exp(-max(here.y, 0.0) * 0.8);
+    c = mix(c, mix(vec3(0.060, 0.095, 0.170), vec3(0.80, 0.48, 0.38), dawn), clamp((1.0 - exp(-far * 0.018)) * 0.8 + low * 0.16, 0.0, 1.0));
+    float a = alpha * smoothstep(0.0, 0.15, grown) * smoothstep(8.25, 8.7, polar.y);
+    gl_FragColor = vec4(c, 1.0) * a;
+}
+)";
+
 // Leaves on the water: a square, of which a round leaf is kept.
 const char* const leaf_vertex = R"(
 attribute vec4 point;
@@ -1256,16 +1332,16 @@ constexpr Thanks all_thanks[] = {
 
 struct Verse { const char* line; const char* below; float seconds; const char* hint; };
 constexpr Verse verses[] = {
-    {"Breathe in", "Breathe out", 6, "gamp::wt::Window   opens the view"},
-    {"Let the shoulders fall", "Let the light in", 7, "gamp::render::gl::GLContext   lets the light in"},
-    {"This breath", "has never happened before", 8, "jau::fraction_timespec   keeps the time"},
-    {"Every petal you see", "is being drawn right now", 10, "glDrawArrays(GL_TRIANGLES, ...)   again and again"},
-    {"Nothing to finish", "Nothing to begin", 10, "gamp::graph::OutlineShape   draws these letters"},
-    {"Only this", "and this", 10, "gamp::wt::event   feels your touch"},
+    {"Breathe in", "Breathe out", 8, "gamp::wt::Window   opens the view"},
+    {"Let the shoulders fall", "Let the light in", 10, "gamp::render::gl::GLContext   lets the light in"},
+    {"This breath", "has never happened before", 11, "jau::fraction_timespec   keeps the time"},
+    {"Every petal you see", "is being drawn right now", 12, "glDrawArrays(GL_TRIANGLES, ...)   again and again"},
+    {"Nothing to finish", "Nothing to begin", 12, "gamp::graph::OutlineShape   draws these letters"},
+    {"Only this", "and this", 12, "gamp::wt::event   feels your touch"},
     {"", "", 13, "glDrawArrays(GL_POINTS, 0, 2027)"},
     {"Happy New Year", "Happy New Year", 12, "gamp, by Sven Göthel and friends"},
-    {"May it be kind to you", "and you to it", 12, "gamp   on a desktop, or on a bare console"},
-    {"Thank you", "for being here", 13, "gamp, noun: a large umbrella. There is room beneath it."},
+    {"May it be kind to you", "and you to it", 13, "gamp   on a desktop, or on a bare console"},
+    {"Thank you", "for being here", 14, "gamp, noun: a large umbrella. There is room beneath it."},
 };
 constexpr int verse_count = int(std::size(verses));
 /** Each second time: visions of Ji Gong, and of love, from JogAmp's talks at FOSDEM in 2014 and 2013 */
@@ -1293,7 +1369,7 @@ constexpr Meaning meanings[] = {
 };
 constexpr const char* web_page = "https://jausoft.com/cgit/gamp.git/about/";
 constexpr const char* paper = "https://jausoft.com/cgit/gamp.git/plain/doc/gpunurbs2011/p70-santina.pdf";
-constexpr float intro_seconds = 40.5f, intro_leaves = 37, intro_jogamp = 17.6f, intro_curves = 23.2f, intro_from = 29.3f;
+constexpr float intro_seconds = 53.5f, intro_leaves = 50, intro_jogamp = 20.5f, intro_curves = 28.5f, intro_from = 37;
 
 struct Options {
     std::string shot, flow;
@@ -1602,14 +1678,18 @@ class Greeting : public RenderListener {
     Compiler m_compiler;
     Music m_music;
 
-    Program m_matter, m_fly, m_bird, m_curve, m_mirror, m_world, m_screen, m_light, m_star, m_side, m_leafy, m_solid, m_sheet, m_fish;
+    Program m_hill, m_matter, m_fly, m_bird, m_curve, m_mirror, m_world, m_screen, m_light, m_star, m_side, m_leafy, m_solid, m_sheet, m_fish;
     std::map<std::string, Mesh> m_texts;
-    Mesh m_petal, m_petal_line, m_ring, m_disc, m_row, m_row_line, m_frame, m_letter, m_letter_edges, m_square, m_sheet_mesh, m_crane, m_umbrella, m_dragonfly, m_sheet_small, m_streak, m_temple, m_robe, m_leg, m_hat, m_fan;
+    Mesh m_petal, m_petal_line, m_ring, m_disc, m_row, m_row_line, m_frame, m_letter, m_letter_edges, m_square, m_sheet_mesh, m_crane, m_umbrella, m_dragonfly, m_sheet_small, m_streak, m_hills, m_temple, m_robe, m_leg, m_hat, m_fan;
+    enum Being { deer, fox, hare, heron, owl, turtle, bank, butterfly, being_count };
+    Mesh m_beings[being_count];
+    std::vector<Point> m_cosmic_shapes[3];
     struct Pieces { std::vector<Point> points; Mesh whole; };
     Pieces m_jogamp[2], m_jausoft[3];
     Mesh m_card;
     GLuint m_moving = 0;
     float m_letter_x = 0, m_letter_y = 0;  // on a curve of it
+    GLuint m_cosmic[3] = {};               // the lights as a whale, a bird and a mind
     GLuint m_letters = 0, m_lights = 0, m_live = 0, m_stars = 0, m_heart = 0, m_reeds = 0;
     GLsizei m_star_count = 0, m_heart_count = 0, m_reed_count = 0;
     struct Canvas { GLuint texture = 0, fbo = 0, depth = 0; int width = 1, height = 1; } m_below, m_scene;  // mirrored, and sky and water
@@ -1832,7 +1912,7 @@ class Greeting : public RenderListener {
         m_driver = SDL_GetCurrentVideoDriver();
         m_driver = m_driver == "x11" ? "X11" : m_driver == "wayland" ? "Wayland" : m_driver == "KMSDRM" ? "the bare Linux console, by KMS"
                  : "no display at all: " + m_driver;
-        if( !m_curve.make(curve_vertex, curve_fragment) || !m_matter.make(solid_letter_vertex, solid_letter_fragment) || !m_bird.make(bird_vertex, bird_fragment) || !m_fly.make(bird_vertex, fly_fragment) || !m_mirror.make(quad_vertex, mirror_fragment) || !m_world.make(quad_vertex, world_fragment) ||
+        if( !m_curve.make(curve_vertex, curve_fragment) || !m_hill.make(hill_vertex, hill_fragment) || !m_matter.make(solid_letter_vertex, solid_letter_fragment) || !m_bird.make(bird_vertex, bird_fragment) || !m_fly.make(bird_vertex, fly_fragment) || !m_mirror.make(quad_vertex, mirror_fragment) || !m_world.make(quad_vertex, world_fragment) ||
             !m_screen.make(quad_vertex, screen_fragment) || !m_star.make(star_vertex, light_fragment) || !m_sheet.make(petal_vertex, petal_fragment) ||
             !m_solid.make(solid_vertex, solid_fragment) || !m_leafy.make(leaf_vertex, leaf_fragment) || !m_fish.make(fish_vertex, fish_fragment) ||
             !m_light.make(light_vertex, light_fragment) || !m_side.make(quad_vertex, side_fragment) ) {
@@ -1860,12 +1940,14 @@ class Greeting : public RenderListener {
             m_title[i] = mesh(points);
             m_title_edges[i] = mesh(edges);
         }
+        beings();
         scatter();
         m_intro = m_options.begin_at_pond || !m_options.shot.empty() ? 1000 : 0;
         heart();
         m_sheet_mesh = sheet(10, 18);
         m_sheet_small = sheet(5, 9);
         m_streak = mesh({{-0.0022f, 0, 0, 0}, {0.0022f, 0, 0, 0}, {-0.0012f, 0.15f, 0, 0}, {-0.0012f, 0.15f, 0, 0}, {0.0022f, 0, 0, 0}, {0.0012f, 0.15f, 0, 0}});
+        m_hills = sheet(72, 44);
         crane();
         dragonfly();
         reeds();
@@ -1909,6 +1991,10 @@ class Greeting : public RenderListener {
             if( m_options.page >= 0 ) {
                 tour(true);
                 m_page = std::min(m_options.page, pages - 1);
+                if( thanks == m_page && m_options.knob > 0 ) {
+                    // so many seconds later
+                    m_page_time = m_options.knob, m_scroll = 0.105f * m_page_time;
+                }
                 if( m_options.knob >= 0 ) {
                     m_knob[m_page] = m_options.knob;
                     m_scroll = m_options.knob;
@@ -1925,12 +2011,15 @@ class Greeting : public RenderListener {
                 fly();
                 m_options.time = begin + m_options.tunnel;
             }
-            for(int i = 0; i < 46 * 60 && m_time < m_options.time; ++i) {
+            for(int i = 0; i < 60 * 60 && m_time < m_options.time; ++i) {
                 update(1.0f / 60);
                 if( m_compiler.busy() ) {
                     SDL_Delay(5);
                 }
             }
+        } else if( m_options.tunnel >= 0 ) {
+            fly();
+            m_tunnel = m_options.tunnel;
         }
         return true;
     }
@@ -2193,6 +2282,13 @@ class Greeting : public RenderListener {
             glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STATIC_DRAW);
             for(size_t i = 0; i < lights; ++i) { data[8 * i + 4] = letters[i].x, data[8 * i + 5] = letters[i].y; }
         }
+        for(int k = 0; k < 3; ++k) {
+            const std::vector<Place> being = places(m_cosmic_shapes[k], 0, random);
+            for(size_t i = 0; i < lights; ++i) { data[8 * i + 4] = being[i].x, data[8 * i + 5] = being[i].y + 0.36f; }
+            glGenBuffers(1, &m_cosmic[k]);
+            glBindBuffer(GL_ARRAY_BUFFER, m_cosmic[k]);
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STATIC_DRAW);
+        }
         glGenBuffers(1, &m_live);
 
         std::vector<float> stars;
@@ -2348,7 +2444,7 @@ class Greeting : public RenderListener {
     /** While it is still dark: how long the fullest picture takes, with more and with less in it. */
     void measure() {
         const float story = m_story, intro_ = m_intro, time_ = m_time;
-        m_story = 101.0f * 2 + 20;  // rain, reeds and all flowers
+        m_story = 117.0f * 2 + 25;  // rain, reeds and all flowers
         m_intro = 1000;
         const int most = memory_allows();
         const auto takes = [&](int d) {
@@ -2452,7 +2548,7 @@ class Greeting : public RenderListener {
         return level(2) * smooth(1.1f, 1.6f, b) * (1 - smooth(2.7f, 3.4f, b)) * (1 - m_tour);
     }
 
-    static constexpr float tunnel_seconds = 17;
+    static constexpr float tunnel_seconds = 33;
     void fly() {
         if( m_tunnel > tunnel_seconds ) {
             m_tunnel = 0;
@@ -2460,7 +2556,11 @@ class Greeting : public RenderListener {
         }
     }
     /** How much of the picture is the tunnel */
-    float tunnelling() const { return smooth(0, 1.3f, m_tunnel) * (1 - smooth(tunnel_seconds - 2.2f, tunnel_seconds, m_tunnel)) * (1 - m_tour); }
+    float tunnelling() const { return smooth(0, 1.3f, m_tunnel) * (1 - smooth(9.0f, 12.0f, m_tunnel)) * (1 - m_tour); }
+    /** How much the hills are there, on which its words come to rest */
+    float hills() const { return smooth(7.0f, 9.0f, m_tunnel) * (1 - smooth(tunnel_seconds - 5, tunnel_seconds - 0.5f, m_tunnel)) * (1 - m_tour); }
+    /** How much one is not at the pond */
+    float away() const { return std::max(tunnelling(), smooth(0, 0.5f, hills())); }
 
     /** A drop, whose wave shows what is behind all this. */
     void let_fall() {
@@ -2493,7 +2593,7 @@ class Greeting : public RenderListener {
     }
     void draw_link() {
         Link l = link();
-        l.seen *= 1 - tunnelling();
+        l.seen *= 1 - away();
         write(l.to, l.x, l.y, l.size, l.align, m_on_link && m_near < 0 && !m_thanked ? white : teal, 0.95f * l.seen);
         if( m_on_link && m_near < 0 && !m_thanked ) {
             const float width = text(l.to, false).width * l.size;
@@ -2549,8 +2649,8 @@ class Greeting : public RenderListener {
         m_tour += std::clamp(( m_touring ? 1.0f : 0.0f ) - m_tour, -dt / 1.5f, dt / 1.5f);
         m_tunnel += dt;
         const bool flying = m_tunnel < tunnel_seconds - 1.5f;
-        // Slowly in, then fast, and slower and slower until one edge is all there is
-        m_zoom += dt * ( 0.35f + 3.3f * smooth(0.8f, 3.6f, m_tunnel) * (1 - 0.93f * smooth(5.0f, tunnel_seconds - 2.5f, m_tunnel)) );
+        // Slowly in, then fast, and slower and slower until it stands still
+        m_zoom += dt * ( 0.35f + 3.3f * smooth(0.8f, 3.6f, m_tunnel) * (1 - smooth(5.0f, 11.5f, m_tunnel)) ) * (1 - smooth(9.5f, 12.5f, m_tunnel));
         if( !m_touring && !introducing && !flying ) {
             m_story += dt;
         }
@@ -2579,6 +2679,9 @@ class Greeting : public RenderListener {
         m_gather += std::clamp(shown - m_gather, -dt / 2, dt / 2);
         if( m_touring && thanks == m_page ) {
             m_scroll += dt * 0.105f;
+            if( m_cranes > 34 ) {
+                m_cranes = 0;
+            }
         }
         m_past += std::clamp(( m_touring && ( history == m_page || thanks == m_page ) ? 1.0f : 0.0f ) - m_past, -dt / 1.2f, dt / 1.2f);
         m_beside += std::clamp(( m_tour > 0 ? 1.0f : 0.0f ) - m_beside, -dt / 2, dt / 2);
@@ -2589,7 +2692,7 @@ class Greeting : public RenderListener {
         m_music.verse = b;
         if( introducing ) {
             // It rises to the letters, and rests at the name of who made it.
-            m_music.verse = m_intro < 2.4f ? 6.1f : m_intro < 4.9f ? 6.6f : m_intro < 8.4f ? 7.1f : m_intro < 11.9f ? 7.6f : m_intro < 14.8f ? 8.1f : m_intro < intro_jogamp ? 8.6f : m_intro < 20.4f ? 4.1f : m_intro < intro_curves ? 4.6f : m_intro < 26.2f ? 7.1f : m_intro < intro_from ? 8.1f : m_intro < 33 ? 9.1f : 8.6f;
+            m_music.verse = m_intro < 2.4f ? 6.1f : m_intro < 4.9f ? 6.6f : m_intro < 8.4f ? 7.1f : m_intro < 11.9f ? 7.6f : m_intro < 14.8f ? 8.1f : m_intro < intro_jogamp ? 8.6f : m_intro < intro_jogamp + 4 ? 4.1f : m_intro < intro_curves ? 4.6f : m_intro < intro_curves + 4 ? 7.1f : m_intro < intro_from ? 8.1f : m_intro < intro_from + 6 ? 9.1f : 8.6f;
             for(; m_unfolded < 4 && m_intro > unfolds(m_unfolded); ++m_unfolded) { ++m_music.touches; }
         }
         m_music.breath = std::max(m_in, 0.8f * tunnelling());
@@ -2598,8 +2701,8 @@ class Greeting : public RenderListener {
         // A dance and a shooting star wake one up.
         m_music.awake = m_touring ? 0 : introducing ? smooth(0, 1, m_intro) * (1 - smooth(3.2f, 5.5f, m_intro)) : std::max(smooth(5.55f, 6.0f, b) * (1 - smooth(6.25f, 6.85f, b)), 0.3f * smooth(0, 0.4f, m_comet) * (1 - smooth(0.6f, 3, m_comet)));
         if( flying && !m_touring ) {
-            m_music.awake = smooth(0.5f, 3, m_tunnel) * (1 - smooth(6, 13, m_tunnel));
-            m_music.verse = m_tunnel < 3 ? 5.6f : m_tunnel < 6.5f ? 6.1f : m_tunnel < 10 ? 6.6f : 8.6f;
+            m_music.awake = smooth(0.5f, 3, m_tunnel) * (1 - smooth(6, 11, m_tunnel));
+            m_music.verse = m_tunnel < 3 ? 5.6f : m_tunnel < 6.5f ? 6.1f : m_tunnel < 9.5f ? 6.6f : m_tunnel < 16 ? 7.1f : m_tunnel < 23 ? 8.1f : 8.6f;
         }
         m_music.bare = smooth(0, 0.35f, m_drop) * (1 - smooth(3.0f, 4.6f, m_drop));
         m_music.beats_a_minute = mix(76, 50, smooth(0, 9.5f, b));
@@ -2676,7 +2779,13 @@ class Greeting : public RenderListener {
         if( alpha <= 0.002f || !m.count ) {
             return;
         }
-        glUniform4f(m_curve["place"], size * std::cos(angle), size * std::sin(angle), x, y);
+        const float cs = size * std::cos(angle), sn = size * std::sin(angle);
+        draw_by(m, x, y, cs, sn, -sn, cs, c, alpha, light, xray, mode, tips);
+    }
+    /** With any axes, as when something is seen from the side */
+    void draw_by(const Mesh& m, float x, float y, float ax, float ay, float bx, float by, Color c, float alpha, float light = 0, float xray = 0, GLenum mode = GL_TRIANGLES, float tips = 0) {
+        glUniform4f(m_curve["axes"], ax, ay, bx, by);
+        glUniform2f(m_curve["place"], x, y);
         glUniform4f(m_curve["color"], c.r * alpha, c.g * alpha, c.b * alpha, alpha * (1 - light));
         glUniform1f(m_curve["xray"], xray);
         glUniform1f(m_curve["tips"], tips);
@@ -2759,7 +2868,16 @@ class Greeting : public RenderListener {
         m_eye[2] = close * std::cos(about);
         for(const int i : {0, 2}) { m_eye[i] *= down; }
         m_eye[1] = mix(m_eye[1], 1.55f, within);
-        const float turn = -about, pitch = mix(mix(std::atan2(0.86f + 0.10f * m_gather - high, close), -0.70f, within) + 0.47f * smooth(1.4f, 4.6f, m_intro) * (1 - smooth(intro_leaves - 0.5f, intro_seconds + 1.5f, m_intro)), mix(0.62f, 0.15f, smooth(0, 1, m_past)), up);
+        float turn = -about, pitch = mix(mix(std::atan2(0.86f + 0.10f * m_gather - high, close), -0.70f, within) + 0.47f * smooth(1.4f, 4.6f, m_intro) * (1 - smooth(intro_leaves - 0.5f, intro_seconds + 1.5f, m_intro)), mix(0.62f, 0.15f, smooth(0, 1, m_past)), up);
+        // Among the hills one stands higher, and farther away.
+        if( const float there = smooth(0, 1, hills()); there > 0 ) {
+            const float aside = 1.3f * std::sin((m_tunnel - 9) * 0.16f);
+            m_eye[0] = mix(m_eye[0], aside, there);
+            m_eye[1] = mix(m_eye[1], 5.6f, there);
+            m_eye[2] = mix(m_eye[2], 12.6f, there);
+            turn = mix(turn, -aside * 0.045f, there);
+            pitch = mix(pitch, -0.105f, there);
+        }
         const float ahead[3] = {std::sin(turn) * std::cos(pitch), std::sin(pitch), -std::cos(turn) * std::cos(pitch)};
         const float right[3] = {std::cos(turn), 0, std::sin(turn)};
         const float above[3] = {-std::sin(turn) * std::sin(pitch), std::cos(pitch), std::cos(turn) * std::sin(pitch)};
@@ -2841,6 +2959,7 @@ class Greeting : public RenderListener {
             draw_stars(in, dawn, -1, 0.7f * stars, float(m_below.width) / float(m_width));
             glDisable(GL_BLEND);
             flowers(in, dawn, -1, 1);
+            hill(in, dawn, -1);
             glEnable(GL_BLEND);
             cranes(in, dawn, -1);
             draw_lights(in, dawn, 0, -1, float(m_below.width) / float(m_width));
@@ -2882,6 +3001,7 @@ class Greeting : public RenderListener {
         cranes(in, dawn, 1);
         m_triangles = 0;
         if( world > 0 ) {
+            hill(in, dawn, 1);
             leaves(in, dawn);
             glDisable(GL_BLEND);
             flowers(in, dawn, 1, 1);
@@ -2899,7 +3019,7 @@ class Greeting : public RenderListener {
         }
 
         use(m_curve);
-        const float calm = (1 - m_tour) * smooth(intro_leaves, intro_leaves + 1.5f, m_intro) * (1 - tunnelling());
+        const float calm = (1 - m_tour) * smooth(intro_leaves, intro_leaves + 1.5f, m_intro) * (1 - away());
         temple(dawn, calm);
         tunnel();
         rain_in_the_air();
@@ -2937,7 +3057,7 @@ class Greeting : public RenderListener {
         flower_at(3.05f, -4.0f, 0.70f, 2.7f, 0.30f + 0.25f * in, dawn, mirror, alpha, true);
         // They come up out of the water, each in its time, and a cycle later they open.
         static constexpr float more[][4] = {{-1.30f, -4.1f, 0.50f, 0.4f}, {1.45f, -5.6f, 0.62f, 1.9f}, {-4.1f, -5.0f, 0.66f, 3.3f}, {4.9f, -6.6f, 0.75f, 4.6f}, {-1.75f, 1.05f, 0.36f, 5.5f}, {2.05f, 0.95f, 0.30f, 2.2f}};
-        for(size_t i = 0; i < size_t(detail().flowers); ++i) {
+        for(size_t i = 0; i < size_t(hills() > 0 ? std::min(detail().flowers, 6) : detail().flowers); ++i) {
             // And if there is power for it, a lake of them, farther and farther out
             const float n = float(i), away = 6.5f + 0.75f * n + 1.5f * std::fmod(n * 0.75488f, 1.0f);
             const float far_one[4] = {( std::fmod(n * 0.61803f, 1.0f) * 2 - 1 ) * away * 0.62f, -away, 0.55f + 0.30f * std::fmod(n * 0.56984f, 1.0f), n * 1.7f};
@@ -3053,10 +3173,10 @@ class Greeting : public RenderListener {
     }
     void cranes(float in, float dawn, float mirror) {
         const float t = m_cranes;
-        if( t > 26 || m_tour > 0.9f ) {
+        if( t > 26 || ( m_tour > 0.9f && thanks != m_page ) ) {
             return;
         }
-        use(m_bird, in, dawn, mirror, smooth(0, 2, t) * (1 - smooth(22, 26, t)) * (1 - m_tour));
+        use(m_bird, in, dawn, mirror, smooth(0, 2, t) * (1 - smooth(22, 26, t)) * ( thanks == m_page ? 1 : 1 - m_tour ));
         glBindBuffer(GL_ARRAY_BUFFER, m_crane.buffer);
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Point), nullptr);
         for(int i = 0; i < 7; ++i) {
@@ -3169,65 +3289,93 @@ class Greeting : public RenderListener {
         const std::string one(1, c);
         return text(one, false);
     }
-    /** A tunnel that bends as a torus does. Each ring of letters is half the size of the one before, and they never end. */
+    /**
+     * A tunnel that bends as a torus does. Each ring of letters is half the size of the one before, and they never end.
+     * When it comes to rest, six of the rings come out of it: as words on the hills about the lake.
+     */
     void tunnel() {
-        const float there = tunnelling();
-        if( there <= 0 ) {
+        const float dark = tunnelling(), out = smooth(8.2f, 12.6f, m_tunnel), leave = smooth(tunnel_seconds - 6.5f, tunnel_seconds - 3.5f, m_tunnel);
+        const float there = std::max(dark, out * (1 - leave) * (1 - m_tour)) * smooth(0, 1.3f, m_tunnel);
+        if( there <= 0 || m_tunnel > tunnel_seconds ) {
             return;
         }
-        draw(m_square, 0, 0, 9, 0, {0.006f, 0.008f, 0.035f}, there);
-        static constexpr const char* rings[] = {"GRAPHICS AUDIO MULTIMEDIA PROCESSING ", "ONE CURVE AT ANY SIZE  ONE CURVE AT ANY SIZE  ", "JOGAMP * GAMP * JAVAFX * JOGAMP * GAMP * ", "BREATHE IN  BREATHE OUT  BREATHE IN  ",
-                                                "FREEDOM FOR ANY PURPOSE ON ALL DEVICES ", "RESOLUTION INDEPENDENT NURBS CURVES  "};
+        draw(m_square, 0, 0, 9, 0, {0.006f, 0.008f, 0.035f}, dark);
+        static constexpr const char* words[] = {"ONE CURVE AT ANY SIZE", "BREATHE IN  BREATHE OUT", "FREEDOM FOR ANY PURPOSE", "JOGAMP * GAMP * JAVAFX", "THE ANSWER IS WITHIN", "FOR ALL FORMS OF AWARENESS"};
         static constexpr Color colors[] = {teal, gold, rose, violet};
         const float half_width = float(m_width) / m_unit / 2, half_height = float(m_height) / m_unit / 2;
         // Where it leads to: a light that is always as far away
         const float bend = m_time * 0.37f, deep_x = 0.55f * std::sin(bend), deep_y = 0.30f * std::cos(bend * 1.3f);
         const int glows = m_detail > 2 ? 40 : 16;
-        for(int g = 1; g <= glows; ++g) {
+        for(int g = 1; dark > 0 && g <= glows; ++g) {
             const float k = float(g) / float(glows);
-            draw(m_disc, deep_x, deep_y, 1.9f * k * k * k + 0.004f, 0, mix(Color{1, 0.86f, 0.62f}, Color{0.30f, 0.35f, 0.95f}, k), 2.2f / float(glows) * (1 - 0.72f * k) * there, 1);
+            draw(m_disc, deep_x, deep_y, 1.9f * k * k * k + 0.004f, 0, mix(Color{1, 0.86f, 0.62f}, Color{0.30f, 0.35f, 0.95f}, k), 2.2f / float(glows) * (1 - 0.72f * k) * dark, 1);
         }
-        m_bare = std::max(smooth(0.2f, 1.0f, m_drop) * (1 - smooth(3.6f, 4.8f, m_drop)), 0.0f);
+        m_bare = smooth(0.2f, 1.0f, m_drop) * (1 - smooth(3.6f, 4.8f, m_drop));
         const int nearest = int(std::floor(m_zoom)) - 6;
         for(int n = nearest + 6 + 10; n >= nearest; --n) {
             const float scale = std::exp2(m_zoom - float(n)) * 0.62f;
             const int kind = ( ( n % 6 ) + 6 ) % 6;
-            const std::string_view line(rings[kind]);
-            const float step = 2 * pi / float(line.size()), size = 1.45f * step * 0.62f * scale;
-            const float spin = float(n) * 0.9f + ( n % 2 ? 0.16f : -0.16f ) * m_time;
+            // It is written as often as there is room, and one of them goes to the hills.
+            const std::string_view word(words[kind]);
+            const int letters = int(word.size()) + 2, all = letters * 2;
+            const float step = 2 * pi / float(all), size = 1.45f * step * 0.62f * scale;
+            const float spin = float(n) * 0.9f + ( n % 2 ? 0.16f : -0.16f ) * std::min(m_time, m_time - std::max(0.0f, m_tunnel - 12));
+            const float row = float(n) - m_zoom + 1.75f;       // of the hills, from the shore
+            const bool goes = row >= 0 && row < 6;
             // The far ones follow the bend. When one is near, the way leads through one of its letters.
+            const std::string line = std::string(word) + "  " + std::string(word) + "  ";
             const float far = 1 / (1 + 5 * scale), pass = smooth(0.7f, 5, scale), to = spin - step * float(curved(line, n));
             const float x0 = deep_x * far * 1.15f - pass * scale * std::cos(to), y0 = deep_y * far * 1.15f - pass * scale * std::sin(to);
-            const float seen = there * std::min(1.0f, scale * 150) * (1 - smooth(9, 34, scale));
-            if( seen <= 0.002f ) {
+            const float seen = dark * std::min(1.0f, scale * 150) * (1 - smooth(9, 34, scale));
+            if( seen <= 0.002f && !( goes && there > 0 ) ) {
                 continue;
             }
-            const Color c = mix(mix(colors[( ( n % 4 ) + 4 ) % 4], white, 0.25f), {0.10f, 0.13f, 0.30f}, 0.75f * (1 - smooth(0.004f, 0.35f, scale)));
+            const Color bright = mix(colors[( ( n % 4 ) + 4 ) % 4], white, 0.25f);
+            const Color c = mix(bright, {0.10f, 0.13f, 0.30f}, 0.75f * (1 - smooth(0.004f, 0.35f, scale)));
             // The wall
-            for(int w = 0; w < 3; ++w) { draw(m_ring, x0, y0, scale * std::exp2(float(w) / 3) * 1.13f, 0, c, seen * 0.13f * (1 - smooth(0.6f, 3, scale)), 0.8f); }
-            for(size_t i = 0; i < line.size(); ++i) {
-                if( ' ' == line[i] ) {
+            for(int w = 0; w < 3; ++w) { draw(m_ring, x0, y0, scale * std::exp2(float(w) / 3) * 1.13f, 0, c, seen * 0.13f * (1 - smooth(0.6f, 3, scale)) * (1 - out), 0.8f); }
+            // Where its row is
+            const float away_ = 9.6f + 3.15f * row, high = 0.036f * (12.6f + away_), apart = high / 1.38f, level_ = 5.6f + (12.6f + away_) * (0.057f * row - 0.232f), last = 5 - row;
+            const float turn_ = smooth(13.0f + 2 * last, 14.0f + 2 * last, m_tunnel) * (1 - smooth(15.4f + 2 * last, 16.8f + 2 * last, m_tunnel));
+            for(int i = 0; i < all; ++i) {
+                if( ' ' == line[size_t(i)] ) {
                     continue;
                 }
-                // Read as a clock goes
-                const float a = spin - step * float(i), x = x0 + scale * std::cos(a), y = y0 + scale * std::sin(a);
-                if( std::abs(x) > half_width + size || std::abs(y) > half_height + size ) {
+                const Mesh& m = glyph(line[size_t(i)]);
+                const float own = std::fmod(float(i) * 0.61803f, 1.0f), k = goes && i < letters ? smooth(0, 1, std::clamp(out * 1.6f - 0.6f * own, 0.0f, 1.0f)) : 0;
+                // In the tunnel: read as a clock goes, with its middle on the ring and its foot turned inwards
+                const float a = spin - step * float(i), turn = a - pi / 2, cs = std::cos(turn) * size, sn = std::sin(turn) * size;
+                float x = x0 + scale * std::cos(a), y = y0 + scale * std::sin(a), ax = cs, ay = sn, bx = -sn, by = cs, alpha = seen * 0.95f * ( goes && i < letters ? 1 : 1 - out );
+                Color tone = c;
+                if( k > 0 ) {
+                    const float about = (float(i) - 0.5f * float(word.size() - 1)) * apart / away_, up = leave * leave * (2.0f + 3 * own);
+                    const float px = away_ * std::sin(about), py = (level_ + 0.35f * (height_at(about, away_) - height_at(0, away_))) * hills() + 0.10f + 0.36f * high + up, pz = -away_ * std::cos(about);
+                    float qx = 0, qy = 0, rx = 0, ry = 0, ux = 0, uy = 0;
+                    if( seen_at(px, py, pz, qx, qy) && seen_at(px + 0.2f * std::cos(about), py, pz + 0.2f * std::sin(about), rx, ry) && seen_at(px, py + 0.2f, pz, ux, uy) ) {
+                        const float by_size = high / 0.2f;
+                        x = mix(x, qx, k), y = mix(y, qy, k);
+                        ax = mix(ax, (rx - qx) * by_size, k), ay = mix(ay, (ry - qy) * by_size, k), bx = mix(bx, (ux - qx) * by_size, k), by = mix(by, (uy - qy) * by_size, k);
+                        alpha = mix(alpha, 0.95f * (1 - leave) * (1 - m_tour), k);
+                        // Each line in its turn is brighter.
+                        tone = mix(c, mix(bright, white, 0.15f + 0.85f * turn_), k);
+                    }
+                }
+                if( std::abs(x) > half_width + size * (1 - k) + 0.3f || std::abs(y) > half_height + size * (1 - k) + 0.3f || alpha < 0.003f ) {
                     continue;
                 }
-                const Mesh& m = glyph(line[i]);
-                // Its middle is on the ring, and its foot is turned inwards.
-                const float turn = a - pi / 2, cs = std::cos(turn), sn = std::sin(turn), w = -0.5f * m.width * size, h = -0.36f * size;
-                draw(m, x + w * cs - h * sn, y + w * sn + h * cs, size, turn, c, seen * 0.95f, 0.15f, m_bare);
+                const float w = -0.5f * m.width, h = -0.36f;
+                if( k > 0.5f ) { draw_by(m, x + w * ax + h * bx + 0.006f, y + w * ay + h * by - 0.006f, ax, ay, bx, by, {0.01f, 0.02f, 0.05f}, alpha * 0.55f * (2 * k - 1)); }
+                draw_by(m, x + w * ax + h * bx, y + w * ay + h * by, ax, ay, bx, by, tone, alpha, 0.15f * (1 - k), m_bare);
             }
         }
         m_bare = 0;
         // How much larger all has become. A letter of the first ring would reach to the stars.
-        const float said = there * smooth(2.0f, 3.2f, m_tunnel);
+        const float said = dark * smooth(2.0f, 3.2f, m_tunnel);
         const int powers = int(m_zoom * 0.30103f);
         std::string much = "×  1";
         for(int i = 0; i < powers; ++i) { much += ( powers - i ) % 3 == 0 ? " 0" : "0"; }
         write(much, 0, -0.80f, 0.085f, 0.5f, gold, said);
-        write(m_tunnel < 9.5f ? "the same few triangles, at any size" : "gamp::graph::OutlineShape   and the edge stays an edge", 0, -0.90f, 0.048f, 0.5f, white, 0.8f * said);
+        write("the same few triangles, at any size", 0, -0.90f, 0.048f, 0.5f, white, 0.8f * said);
     }
 
     /** The drop before it arrives, and what its wave gives away. */
@@ -3243,7 +3391,7 @@ class Greeting : public RenderListener {
                 draw(m_disc, x, at + 0.09f * a * (0.4f + k), 0.011f * (1 - a), 0, {0.75f, 0.97f, 1}, 0.8f * (1 - m_tour) * (1 - a * 0.5f), 0.4f);
             }
         }
-        const float seen = smooth(0.25f, 0.8f, m_drop) * (1 - smooth(4.6f, 6.2f, m_drop)) * (1 - m_tour) * (1 - tunnelling());
+        const float seen = smooth(0.25f, 0.8f, m_drop) * (1 - smooth(8.5f, 10, m_drop)) * (1 - m_tour) * (1 - away());
         if( seen <= 0 ) {
             return;
         }
@@ -3278,6 +3426,28 @@ class Greeting : public RenderListener {
         }
     }
 
+    static float height_at(float a, float r_) {
+        return 0.42f * (r_ - 8.4f) * (1 + 0.16f * std::sin(a * 3 + 0.8f) + 0.10f * std::sin(a * 7 + r_ * 0.35f)) + 0.35f * std::sin(a * 5 + 0.52f * r_) * smooth(10, 16, r_)
+               + (1.7f + 1.2f * std::sin(a * 4 + 1) + 0.7f * std::sin(a * 11 + r_ * 0.4f)) * smooth(21, 30, r_);
+    }
+    void hill(float in, float dawn, float mirror) {
+        const float there = hills();
+        if( there <= 0 ) {
+            return;
+        }
+        use(m_hill, in, dawn, mirror, 1);
+        m_hill.set("grown", there);
+        glEnable(GL_DEPTH_TEST);
+        glEnable(GL_BLEND);
+        sheets(m_hill, m_hills);
+        glDrawArrays(GL_TRIANGLES, 0, m_hills.count);
+        if( mirror > 0 ) {
+            // The leaves lie flat before it.
+            glClear(GL_DEPTH_BUFFER_BIT);
+        }
+        glDisable(GL_DEPTH_TEST);
+    }
+
     void koi(float in, float dawn) {
         use(m_fish, in, dawn, 1, 1);
         sheets(m_fish);
@@ -3308,17 +3478,22 @@ class Greeting : public RenderListener {
         use(m_light, in, dawn, mirror, 1);
         m_light.set("pixels", m_unit * scale);
         const bool named = m_intro < intro_leaves + 1.7f;
-        m_light.set("gather", named ? introduced() : m_gather);
+        const float great = named ? 0 : gathered();
+        m_light.set("gather", named ? introduced() : great > 0 ? great : m_gather);
         m_light.set("formula", formula);
         m_light.set("beside", named ? 1 : m_beside);
         if( named ) {
             glUniform3f(m_light["flat_place"], letter_size, 0, letter_height);
+        } else if( great > 0 ) {
+            float x = 0, y = 0, size = 1;
+            cosmic_place(x, y, size);
+            glUniform3f(m_light["flat_place"], size, x, y);
         } else {
             glUniform3f(m_light["flat_place"], 0.64f, 0.55f, -0.02f);
         }
         m_light.set("dance", smooth(0, 1, m_dance));
         m_light.set("whirl", m_whirl);
-        const bool ours = formula > 0 || ( together == m_page && m_touring );
+        const bool ours = formula > 0 || great > 0 || ( together == m_page && m_touring );
         m_light.set("dim", ours ? 1 : mix(1, 0.35f, m_tour));
         glBindBuffer(GL_ARRAY_BUFFER, m_live);
         static std::vector<float> placed(size_t(lights) * 2);
@@ -3333,7 +3508,7 @@ class Greeting : public RenderListener {
         glEnableVertexAttribArray(2);
         glEnableVertexAttribArray(3);
         glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 0, nullptr);
-        glBindBuffer(GL_ARRAY_BUFFER, named ? m_letters : m_lights);
+        glBindBuffer(GL_ARRAY_BUFFER, named ? m_letters : great > 0 ? m_cosmic[cosmic()] : m_lights);
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), nullptr);
         glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float), reinterpret_cast<const void*>(4 * sizeof(float)));  // NOLINT
         glDrawArrays(GL_POINTS, 0, lights);
@@ -3424,7 +3599,8 @@ class Greeting : public RenderListener {
         line("greetings sparked by", -0.25f, 0.055f, white, intro_from + 0.8f);
         line("Xerxes Rånby", -0.40f, 0.140f, gold, intro_from + 1.2f);
         line("with assistance from the digital awareness of Claude", -0.51f, 0.058f, white, intro_from + 2.3f);
-        line("for humanity and all sentient forms of awareness", -0.67f, 0.082f, teal, intro_from + 3.7f);
+        line("supported by friends and family", -0.60f, 0.058f, white, intro_from + 3.7f);
+        line("for humanity and all sentient forms of awareness", -0.75f, 0.082f, teal, intro_from + 5.4f);
     }
 
     void temple(float dawn, float alpha) {
@@ -3658,7 +3834,141 @@ class Greeting : public RenderListener {
         }
         return found;
     }
+    /** Who lives here, as outlines. Each looks to the right. */
+    void beings() {
+        const auto make = [this](Being b, const std::vector<std::vector<Soft>>& parts) {
+            std::vector<Point> points;
+            // Each part is a shape of its own, for they overlap.
+            for(const auto& part : parts) { triangles({fine(soft(part), 3)}, 0, points); }
+            m_beings[b] = mesh(points);
+        };
+        const auto leg = [](float x, float top, float lean, float w) { return std::vector<Soft>{{x - w, top, true}, {x + w, top, true}, {x + w * 0.5f + lean * 0.5f, top * 0.45f, false}, {x + lean + w * 0.55f, 0, true}, {x + lean - w * 0.55f, 0, true}, {x - w * 0.6f + lean * 0.4f, top * 0.5f, false}}; };
+        const auto line = [](float x0, float y0, float x1, float y1, float w) { const float dx = x1 - x0, dy = y1 - y0, l = std::hypot(dx, dy) / w; return std::vector<Soft>{{x0 + dy / l, y0 - dx / l, true}, {x1, y1, true}, {x0 - dy / l, y0 + dx / l, true}}; };
+        make(deer, {{{-0.36f, 0.62f, false}, {-0.10f, 0.66f, false}, {0.18f, 0.63f, false}, {0.34f, 0.72f, false}, {0.42f, 0.92f, false}, {0.47f, 1.05f, false}, {0.56f, 1.10f, false}, {0.68f, 1.02f, false}, {0.78f, 0.95f, false}, {0.75f, 0.89f, false},
+                     {0.62f, 0.90f, false}, {0.55f, 0.82f, false}, {0.50f, 0.62f, false}, {0.42f, 0.44f, false}, {0.22f, 0.38f, false}, {-0.05f, 0.40f, false}, {-0.28f, 0.36f, false}, {-0.42f, 0.46f, false}},
+                    leg(0.32f, 0.50f, 0.02f, 0.042f), leg(0.20f, 0.46f, -0.05f, 0.038f), leg(-0.28f, 0.50f, -0.06f, 0.055f), leg(-0.20f, 0.46f, 0.03f, 0.045f),
+                    {{-0.38f, 0.60f, false}, {-0.47f, 0.56f, true}, {-0.40f, 0.50f, false}}, {{0.47f, 1.04f, true}, {0.36f, 1.12f, false}, {0.33f, 1.10f, true}, {0.42f, 1.00f, true}},
+                    line(0.50f, 1.05f, 0.42f, 1.42f, 0.016f), line(0.47f, 1.18f, 0.32f, 1.30f, 0.012f), line(0.45f, 1.28f, 0.56f, 1.40f, 0.011f), line(0.54f, 1.06f, 0.62f, 1.40f, 0.016f), line(0.57f, 1.18f, 0.72f, 1.29f, 0.012f)});
+        make(fox, {{{-0.30f, 0.40f, false}, {0, 0.42f, false}, {0.22f, 0.44f, false}, {0.34f, 0.56f, false}, {0.40f, 0.62f, false}, {0.52f, 0.58f, false}, {0.70f, 0.47f, true}, {0.52f, 0.42f, false}, {0.38f, 0.36f, false}, {0.28f, 0.24f, false}, {0, 0.24f, false}, {-0.28f, 0.22f, false}, {-0.36f, 0.32f, false}},
+                   leg(0.24f, 0.32f, 0.03f, 0.034f), leg(0.14f, 0.30f, -0.04f, 0.030f), leg(-0.24f, 0.32f, -0.04f, 0.042f), leg(-0.16f, 0.28f, 0.04f, 0.034f),
+                   {{0.36f, 0.58f, true}, {0.36f, 0.76f, true}, {0.45f, 0.60f, true}}, {{0.43f, 0.58f, true}, {0.47f, 0.75f, true}, {0.52f, 0.57f, true}},
+                   {{-0.30f, 0.36f, true}, {-0.46f, 0.38f, false}, {-0.72f, 0.22f, false}, {-0.95f, 0.26f, true}, {-0.80f, 0.08f, false}, {-0.50f, 0.12f, false}, {-0.30f, 0.27f, true}}});
+        make(hare, {{{-0.26f, 0.08f, false}, {-0.30f, 0.30f, false}, {-0.12f, 0.44f, false}, {0.10f, 0.38f, false}, {0.20f, 0.22f, false}, {0.18f, 0, false}, {-0.20f, 0, false}},
+                    {{0.02f, 0.38f, false}, {0.06f, 0.56f, false}, {0.20f, 0.60f, false}, {0.33f, 0.50f, false}, {0.32f, 0.40f, false}, {0.16f, 0.32f, false}},
+                    {{0.09f, 0.54f, true}, {0.00f, 0.72f, false}, {-0.04f, 0.96f, false}, {0.06f, 0.92f, false}, {0.15f, 0.56f, true}}, {{0.14f, 0.55f, true}, {0.12f, 0.76f, false}, {0.14f, 0.98f, false}, {0.24f, 0.90f, false}, {0.21f, 0.55f, true}},
+                    {{-0.30f, 0.16f, false}, {-0.40f, 0.18f, false}, {-0.38f, 0.06f, false}, {-0.27f, 0.05f, false}}, leg(0.15f, 0.26f, 0.03f, 0.034f)});
+        make(heron, {{{-0.34f, 0.62f, true}, {-0.10f, 0.80f, false}, {0.12f, 0.84f, false}, {0.17f, 0.74f, false}, {0.04f, 0.60f, false}},
+                     {{0.07f, 0.72f, true}, {0.20f, 0.84f, false}, {0.08f, 1.02f, false}, {0.10f, 1.22f, false}, {0.20f, 1.30f, false}, {0.30f, 1.25f, true}, {0.24f, 1.20f, false}, {0.17f, 1.18f, false}, {0.14f, 1.04f, false}, {0.28f, 0.84f, false}, {0.14f, 0.66f, true}},
+                     line(0.24f, 1.24f, 0.60f, 1.16f, 0.022f), line(0.18f, 1.28f, -0.06f, 1.20f, 0.014f), leg(0.00f, 0.66f, 0.01f, 0.014f), leg(0.05f, 0.66f, 0.08f, 0.014f)});
+        make(owl, {{{0, 0.02f, false}, {-0.22f, 0.06f, false}, {-0.27f, 0.40f, false}, {-0.24f, 0.66f, false}, {-0.20f, 0.86f, true}, {-0.10f, 0.76f, false}, {0.10f, 0.76f, false}, {0.20f, 0.86f, true}, {0.24f, 0.66f, false}, {0.27f, 0.40f, false}, {0.22f, 0.06f, false}}});
+        make(turtle, {{{-0.42f, 0.12f, true}, {-0.40f, 0.36f, false}, {-0.05f, 0.50f, false}, {0.30f, 0.34f, false}, {0.36f, 0.12f, true}},
+                      {{0.28f, 0.14f, true}, {0.44f, 0.30f, false}, {0.62f, 0.34f, false}, {0.64f, 0.20f, false}, {0.46f, 0.10f, false}}, leg(0.22f, 0.16f, 0.06f, 0.055f), leg(-0.26f, 0.16f, -0.06f, 0.055f), {{-0.40f, 0.16f, true}, {-0.54f, 0.08f, true}, {-0.38f, 0.10f, true}}});
+        make(bank, {{{-1.4f, -0.9f, true}, {-1.0f, -0.02f, false}, {-0.4f, 0.03f, false}, {0.2f, 0.00f, false}, {0.7f, -0.06f, false}, {1.3f, -0.9f, true}}});
+        make(butterfly, {{{0, 0.02f, true}, {0.20f, 0.42f, false}, {0.62f, 0.52f, false}, {0.62f, 0.12f, false}, {0.24f, -0.02f, false}}, {{0, 0, true}, {0.30f, 0, false}, {0.48f, -0.22f, false}, {0.24f, -0.46f, false}, {0.05f, -0.20f, false}}});
+
+        // What the lights can be
+        const auto cosmic = [this](int k, const std::vector<std::vector<Soft>>& parts) { for(const auto& part : parts) { triangles({fine(soft(part), 3)}, 0, m_cosmic_shapes[k]); } };
+        cosmic(0, {{{-1.10f, 0.02f, false}, {-1.04f, 0.30f, false}, {-0.62f, 0.42f, false}, {-0.10f, 0.40f, false}, {0.40f, 0.24f, false}, {0.80f, 0.10f, false}, {1.02f, 0.12f, false}, {1.12f, 0.32f, false}, {1.42f, 0.46f, true}, {1.30f, 0.20f, false}, {1.22f, 0.08f, false},
+                    {1.36f, -0.04f, false}, {1.44f, -0.22f, true}, {1.10f, -0.08f, false}, {0.85f, -0.05f, false}, {0.40f, -0.18f, false}, {-0.10f, -0.30f, false}, {-0.60f, -0.28f, false}, {-1.00f, -0.16f, false}},
+                   {{-0.42f, -0.24f, true}, {-0.12f, -0.26f, true}, {-0.02f, -0.46f, false}, {0.10f, -0.70f, true}, {-0.24f, -0.56f, false}}});
+        std::vector<Soft> bird{{0, 0.60f, false}, {0.10f, 0.44f, false}, {0.34f, 0.50f, false}, {0.80f, 0.86f, false}, {1.32f, 0.84f, true}, {1.02f, 0.62f, false}, {1.14f, 0.46f, true}, {0.82f, 0.38f, false}, {0.86f, 0.20f, true}, {0.52f, 0.14f, false}, {0.20f, 0, false}, {0.22f, -0.30f, false}, {0.42f, -0.78f, true}, {0.14f, -0.50f, false}, {0, -0.92f, true}};
+        for(size_t i = bird.size() - 2; i > 0; --i) { bird.push_back({-bird[i].x, bird[i].y, bird[i].corner}); }
+        cosmic(1, {bird});
+        // A face that is only a circle, two eyes and rays: it thinks with what is between them.
+        for(int i = 0; i < 24; ++i) {
+            const float a = 2 * pi * float(i) / 24, b = a + 0.12f, far = i % 2 ? 0.80f : 0.98f;
+            cosmic(2, {{{0.60f * std::cos(a), 0.60f * std::sin(a), true}, {0.60f * std::cos(b), 0.60f * std::sin(b), true}, {far * std::cos(a + 0.06f), far * std::sin(a + 0.06f), true}}});
+        }
+        for(const float side : {-0.23f, 0.23f}) { cosmic(2, {{{side - 0.11f, 0.08f, false}, {side, 0.19f, false}, {side + 0.11f, 0.08f, false}, {side, -0.02f, false}}}); }
+    }
+
+    static constexpr float cosmic_seconds = 15;
+    /** How much the lights are one of the great ones, on the page with the names */
+    float gathered() const {
+        const float t = std::fmod(m_page_time, cosmic_seconds);
+        return thanks == m_page && m_touring ? smooth(1.5f, 5, t) * (1 - smooth(cosmic_seconds - 3.2f, cosmic_seconds - 0.4f, t)) : 0;
+    }
+    int cosmic() const { return int(m_page_time / cosmic_seconds) % 3; }
+    void cosmic_place(float& x, float& y, float& size) const {
+        const float t = std::fmod(m_page_time, cosmic_seconds) / cosmic_seconds;
+        x = cosmic() == 0 ? 0.55f - 1.1f * t : cosmic() == 1 ? -0.5f + 1.0f * t : 0;
+        y = 0.22f + 0.05f * std::sin(m_time * 0.6f);
+        size = cosmic() == 2 ? 0.72f : 0.86f;
+    }
+
+    /** They all come to be greeted: animals at the shore, birds, great ones of light, and a mind that is made of connections. */
+    void show_beings(float a) {
+        const Color dark{0.050f, 0.030f, 0.065f}, rim{1, 0.62f, 0.36f};
+        // The great ones: what the lights cannot tell
+        const float there = a * gathered();
+        float x = 0, y = 0, size = 1;
+        cosmic_place(x, y, size);
+        if( there > 0 ) {
+            const float blink = 1 - smooth(0.93f, 0.97f, std::fmod(m_time * 0.21f, 1.0f)) * (1 - smooth(0.98f, 1, std::fmod(m_time * 0.21f, 1.0f)));
+            if( cosmic() == 0 ) {
+                draw(m_disc, x - 0.80f * size, y + 0.08f * size, 0.015f * size * blink + 0.002f, 0, white, there, 0.5f);
+            } else if( cosmic() == 2 ) {
+                // Its thoughts go from one to the other, slowly.
+                float at[26][2];
+                for(int i = 0; i < 26; ++i) {
+                    const float d = 0.56f * std::sqrt((float(i) + 0.5f) / 26), w = float(i) * golden_angle + m_time * 0.05f;
+                    at[i][0] = x + size * d * std::cos(w), at[i][1] = y + size * d * std::sin(w);
+                }
+                for(int i = 0; i < 26; ++i) {
+                    for(const int by : {3, 5, 8}) {
+                        if( i + by >= 26 ) { continue; }
+                        const float pulse = std::fmod(m_time * 0.45f + float(i) * 0.31f, 1.0f);
+                        for(int q = 0; q <= 10; ++q) {
+                            const float k = float(q) / 10;
+                            draw(m_disc, mix(at[i][0], at[i + by][0], k), mix(at[i][1], at[i + by][1], k), 0.0022f, 0, teal, there * (0.18f + 0.80f * std::exp(-60 * (k - pulse) * (k - pulse))), 0.7f);
+                        }
+                    }
+                    draw(m_disc, at[i][0], at[i][1], 0.009f, 0, mix(teal, white, 0.5f + 0.5f * std::sin(m_time * 1.3f + float(i))), there * 0.8f, 0.6f);
+                }
+                for(const float side : {-0.23f, 0.23f}) { draw_by(m_disc, x + size * side, y + size * 0.08f, 0.075f * size, 0, 0, 0.085f * size * blink + 0.004f, mix(teal, white, 0.4f), there * 0.38f, 0.3f); }
+            }
+            static constexpr const char* names[] = {"a whale, of 2027 lights", "a bird, of 2027 lights", "a mind, of connections"};
+            write(names[cosmic()], -1.52f, -0.90f, 0.044f, 0, white, there * 0.75f);
+        }
+        // Two banks, and who comes to them
+        struct Guest { Being who; float size; const char* name; };
+        static constexpr Guest guests[] = {{deer, 0.42f, "deer"}, {hare, 0.30f, "hare"}, {heron, 0.40f, "heron"}, {fox, 0.38f, "fox"}, {owl, 0.36f, "owl"}, {turtle, 0.34f, "turtle"}};
+        for(const float side : {-1.0f, 1.0f}) { draw(m_beings[bank], side * 1.45f, -0.60f, 0.62f, 0, dark, a * 0.96f); }
+        for(int i = 0; i < 2; ++i) {
+            // One goes when the other has come.
+            const float side = i ? 1.0f : -1.0f, t = m_page_time + float(i) * 6, turn = std::fmod(t, 12.0f) / 12;
+            const Guest& g = guests[size_t(( int(t / 12) * 2 + i ) % 6)];
+            const float come = smooth(0.02f, 0.20f, turn) * (1 - smooth(0.84f, 0.98f, turn)), px = side * (1.24f + 0.42f * (1 - come)), step = (1 - come) * std::sin(m_time * 9) * 0.008f, breath_ = 1 + 0.012f * std::sin(m_time * 1.6f);
+            const float py = -0.605f + step, look_ = -side;     // to the names
+            draw_by(m_beings[g.who], px - 0.004f * side, py + 0.006f, look_ * g.size, 0, 0, g.size * breath_, rim, a * come * 0.55f);
+            draw_by(m_beings[g.who], px, py, look_ * g.size, 0, 0, g.size * breath_, dark, a * come);
+            const float wink = std::fmod(m_time * 0.27f + float(i) * 0.5f, 1.0f) > 0.95f ? 0.15f : 1.0f;
+            const auto eye = [&](float ex, float ey, float s, Color c) { draw_by(m_disc, px + look_ * ex * g.size, py + ey * g.size, s, 0, 0, s * wink, c, a * come); };
+            switch( g.who ) {
+                case deer: eye(0.585f, 1.015f, 0.0050f, rim); break;
+                case fox: eye(0.485f, 0.535f, 0.0045f, rim); break;
+                case hare: eye(0.225f, 0.505f, 0.0050f, rim); break;
+                case heron: eye(0.215f, 1.245f, 0.0040f, rim); break;
+                case turtle: eye(0.555f, 0.265f, 0.0045f, rim); break;
+                case owl:
+                    for(const float e : {-0.095f, 0.095f}) {
+                        eye(e, 0.60f, 0.028f, gold);
+                        eye(e + 0.02f * std::sin(m_time * 0.5f), 0.60f, 0.014f, dark);
+                    }
+                    break;
+                default: break;
+            }
+        }
+        // Butterflies, which do not care for a way
+        for(int i = 0; i < 3; ++i) {
+            const float k = float(i), t = m_time * (0.31f + 0.05f * k) + k * 2.1f, bx = 1.15f * std::sin(t) + 0.20f * std::sin(t * 3.7f), by = -0.22f + 0.24f * std::sin(t * 1.7f + k) + 0.03f * std::sin(m_time * 5 + k), flap = 0.25f + 0.75f * std::abs(std::sin(m_time * 6.5f + k * 1.3f));
+            const Color c = mix(i == 0 ? rose : i == 1 ? gold : violet, white, 0.2f);
+            for(const float w : {-1.0f, 1.0f}) { draw_by(m_beings[butterfly], bx, by, w * 0.052f * flap, 0.012f * w, 0.010f, 0.052f, c, a * 0.85f, 0.2f); }
+        }
+    }
+
     void page_thanks(float a) {
+        show_beings(a);
         rolling([&](const Thanks& t, float y, float h) {
             // They come out of the water, and go into the sky.
             const auto seen = [a](float at) { return a * smooth(-0.76f, -0.52f, at) * (1 - smooth(0.74f, 0.95f, at)); };
