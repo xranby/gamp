@@ -224,10 +224,17 @@ Following debug presets are defined in `CMakePresets.json`
   - needs no arm64 packages here; the arm64 machine needs `libsdl2-2.0-0`, `libgles2` and `libgl1`
 
 ### A greeting for 2027
-The example `NewYear2027` tells what gamp stands for, and then is a lotus on a pond at night, to breathe with, and 2027 fireflies. The breath and the music, which is made
-as it goes, begin fast and become slow. `D` lets a drop fall, whose wave shows the triangles and formulas behind the picture. `H` starts
-a tour of what is behind it: its history, how curves are drawn, and `ftlc` that compiles formulas for the lights while they move.
-- run `build/release-ftlc/examples/NewYear2027`; `-flow FILE` takes a formula of yours, and compiles it whenever the file is saved; `-nointro` begins at the pond, `-quiet` is without music, and `-detail 1` for slow graphics
+The example `NewYear2027` tells what gamp stands for and whom it comes from, and then is a lotus on a pond at night, to breathe with,
+and 2027 fireflies. The breath and the music, which is made as it goes, begin fast and become slow, and there is more life in it each
+time the story begins again.
+- `D` lets a drop fall, whose wave shows the triangles and formulas behind the picture
+- `T` flies through a tunnel of letters, a thousand million times larger at its end than at its beginning, and as sharp
+- `H` starts a tour: the history of gamp, how curves are drawn and shaded in 3D, and `ftlc` compiling formulas for the lights
+- `G` rolls the names of all who are to be thanked, and the free licenses of what they made
+- it finds out how much detail the computer and its memory have room for; `-detail 1` to `-detail 6` hold it
+- run `build/release-ftlc/examples/NewYear2027`; `-flow FILE` takes a formula of yours, and compiles it whenever the file is saved; `-nointro` begins at the pond, `-quiet` is without music
+- for the web: `emcmake cmake --preset release-wasm`, `cmake --build --preset release-wasm --target NewYear2027`, and a web server for
+  `NewYear2027.html`, `.js` and `.wasm` in `build/release-wasm/examples`
 - the same for JavaFX, where the formula is typed in: `java --enable-native-access=ALL-UNNAMED -cp javafx-gamp.jar:test Main NewYear`
   in `dist/openjfx-ftlc`, which the build target `openjfx-ftlc` makes
 

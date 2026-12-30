@@ -12,18 +12,26 @@
 // A new year's greeting to breathe with: a lotus on a pond at night, and 2027 fireflies. Its breath begins at ten a minute and
 // slows down to less than five. Now and then something wakes one up, and then lets go for longer: that is how bodies calm down.
 //
+// Each time the story begins again there is more life in it: mist, more flowers and dragonflies, then reeds, clouds and rain,
+// and then the sun's rays.
+//
 // It begins with what gamp is: four letters. Any key goes on from there, and I shows them again.
 //
 // H starts a tour of what it is made of: left and right turn its pages, up and down (or the wheel, or a finger) change
 // what a page shows, space shows it in another way, and Escape goes back to breathing. D lets a drop fall: where its wave
-// is, one sees what all this really is. M is for the music, F for the whole display, and Escape ends it.
+// is, one sees what all this really is. W, or a click on its address, opens gamp's web page. M is for the music, F for the whole display, and Escape ends it.
 //
 // One page has ftlc compile a formula to machine code while the picture moves. It is found by the environment variable
 // FTLC, in gamp's directory or on the PATH; without it the page uses what was compiled with this program.
 //   -flow FILE   a formula of yours, compiled again whenever the file is saved, like: x = r * cos(a); y = r * sin(a);
+// G rolls the names of all who are to be thanked, with the licenses of what they made.
+//
+// T flies through a tunnel of letters, from the infinitely small to a single edge.
+//
 //   -nointro     begins at the pond, -quiet is without music
-//   -detail N    1 to 4: how fine sky and water are. Without it that follows from how fast the pictures come.
-//   -shot FILE [-time SECONDS | -intro SECONDS] [-page N] [-knob V] [-toggle]   writes a picture (PPM), and ends
+//   -detail N    1 to 6: how fine all is, and how much there is. Without it that follows from how fast the pictures come,
+//                and from the free memory of the computer and its graphics.
+//   -shot FILE [-time SECONDS | -intro SECONDS | -tunnel SECONDS] [-page N] [-knob V] [-toggle]   writes a picture (PPM), and ends
 
 #include <algorithm>
 #include <atomic>
@@ -52,6 +60,11 @@
 
 #include <GLES2/gl2.h>
 #include <SDL2/SDL.h>
+#if defined(__EMSCRIPTEN__)
+    #include <emscripten.h>
+#endif
+
+#include "logos.hpp"
 
 using namespace gamp::wt;
 using namespace gamp::wt::event;
@@ -232,6 +245,71 @@ Contour fine(const Contour& c, int parts) {
     return to;
 }
 
+/** With lines for its curves: those of logos may bend into each other. */
+Contour straight(const Contour& c, int parts) {
+    Contour to{c[0]};
+    for(size_t k = 1; k < c.size(); ++k) {
+        if( c[k].on ) {
+            to.push_back(c[k]);
+            continue;
+        }
+        const Corner a = to.back(), m = c[k], b = c[( k + 1 ) % c.size()];
+        for(int i = 1; i < parts + ( k + 1 < c.size() ? 1 : 0 ); ++i) {
+            const float t = float(i) / float(parts);
+            to.push_back({mix(mix(a.x, m.x, t), mix(m.x, b.x, t), t), mix(mix(a.y, m.y, t), mix(m.y, b.y, t), t), true});
+        }
+        ++k;
+    }
+    // Nothing twice
+    to.erase(std::unique(to.begin(), to.end(), [](const Corner& p, const Corner& q) { return std::abs(p.x - q.x) + std::abs(p.y - q.y) < 0.0015f; }), to.end());
+    return to;
+}
+
+/** The triangles of a logo, see logos.hpp. That many are 1, x and y are its middle, and y goes up. */
+std::vector<Point> logo(const char* s, float one, float middle_x, float middle_y) {
+    std::vector<Point> points;
+    std::vector<Contour> all;
+    // Each outline with its holes is a shape of its own.
+    const auto shape = [&] {
+        for(Contour& c : all) { c = straight(c, 5); }
+        if( !all.empty() ) {
+            triangles(all, 0, points);
+        }
+        all.clear();
+    };
+    const auto point = [&] {
+        char* end = nullptr;
+        const float x = std::strtof(s, &end), y = std::strtof(end, &end);
+        s = end;
+        return Corner{(x - middle_x) / one, (middle_y - y) / one, true};
+    };
+    while( *s ) {
+        switch( *s++ ) {
+            case 'M':
+                shape();
+                [[fallthrough]];
+            case 'H': all.push_back({point()}); break;
+            case 'L': all.back().push_back(point()); break;
+            case 'Q': {
+                Corner c = point();
+                c.on = false;
+                all.back().push_back(c);
+                all.back().push_back(point());
+                break;
+            }
+            case 'Z': {
+                // Its beginning is not to be there twice.
+                Contour& c = all.back();
+                if( c.size() > 2 && c.back().on && std::abs(c.back().x - c[0].x) + std::abs(c.back().y - c[0].y) < 0.002f ) { c.pop_back(); }
+                break;
+            }
+            default: break;
+        }
+    }
+    shape();
+    return points;
+}
+
 //
 // Formulas for the lights, for ftlc
 //
@@ -287,6 +365,10 @@ class Compiler {
         }
     }
     void find(const char* program) {
+#if defined(__EMSCRIPTEN__)
+        (void)program;  // a page starts no programs
+        return;
+#endif
         std::vector<std::string> places;
         if( const char* e = getenv("FTLC") ) {
             places.emplace_back(e);
@@ -420,6 +502,103 @@ void main() {
 }
 )";
 
+#define DERIVATIVES "#extension GL_OES_standard_derivatives : enable\n"
+#define NOISE R"(
+float lot(vec2 p) { p = fract(p * vec2(0.1031, 0.1130)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float cloudy(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(lot(i), lot(i + vec2(1.0, 0.0)), f.x), mix(lot(i + vec2(0.0, 1.0)), lot(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+)"
+// The same triangles in space, and what a shader makes of the inside of their curves
+const char* const solid_letter_vertex = R"(
+attribute vec4 point;
+uniform mat3 turn;
+uniform vec4 fit, place;   // where, its size, and how far behind its front
+varying vec2 curve, on;
+varying vec3 there;
+void main() {
+    curve = point.zw;
+    on = point.xy;
+    there = turn * vec3(point.xy, -place.w) * place.z;
+    // Seen from three units away
+    float w = 1.0 - there.z / 3.0;
+    gl_Position = vec4((place.xy * w + there.xy) * fit.xy, 0.0, w);
+}
+)";
+const char* const solid_letter_fragment = DERIVATIVES PRECISION NOISE R"(
+varying vec2 curve, on;
+varying vec3 there;
+uniform mat3 turn;
+uniform float kind, time, side, alpha;
+vec3 around(vec3 d) {      // what is about it, for all that shines
+    float up = d.y * 0.5 + 0.5;
+    vec3 c = mix(vec3(0.10, 0.06, 0.14), vec3(0.32, 0.46, 0.80), smoothstep(0.35, 1.0, up));
+    c += vec3(1.0, 0.85, 0.65) * (smoothstep(0.10, 0.0, abs(d.y - 0.12)) * 0.9 + 1.6 * pow(max(dot(d, normalize(vec3(0.5, 0.6, 0.65))), 0.0), 40.0));
+    return c + vec3(0.25, 0.70, 0.60) * smoothstep(0.25, 0.0, abs(d.x + 0.45 + 0.2 * sin(d.y * 6.0 + time * 0.4)));
+}
+float rough(vec2 p) { return 0.55 * cloudy(p) + 0.28 * cloudy(p * 2.1 + 9.0) + 0.17 * cloudy(p * 4.3 + 31.0); }
+void main() {
+    float a = 1.0;
+    if( curve.x != 0.0 || curve.y != 0.0 ) {
+        vec2 r = vec2(abs(curve.x), abs(curve.y) - 0.1);
+        float position = r.y - r.x * (1.0 - r.x);
+#ifdef GL_OES_standard_derivatives
+        vec2 dx = dFdx(r), dy = dFdy(r);
+        vec2 f = vec2(dx.y - dx.x + 2.0 * r.x * dx.x, dy.y - dy.x + 2.0 * r.x * dy.x);
+        a = clamp(0.5 - position / max(length(f), 1e-6) * sign(curve.y), 0.0, 1.0);
+#else
+        a = position * sign(curve.y) <= 0.0 ? 1.0 : 0.0;
+#endif
+    }
+    if( a <= 0.003 ) { discard; }
+    vec3 eye = normalize(vec3(0.0, 0.0, 3.0) - there), n = turn * vec3(0.0, 0.0, 1.0), c;
+    vec2 p = on + 20.0;
+    if( kind < 0.5 ) {             // gold, a little hammered
+        vec2 h = vec2(rough(p * 9.0) - rough(p * 9.0 + vec2(0.07, 0.0)), rough(p * 9.0) - rough(p * 9.0 + vec2(0.0, 0.07)));
+        vec3 m = normalize(turn * vec3(h * 2.6, 1.0));
+        vec3 d = around(reflect(-eye, m));
+        c = (d * 0.9 + 0.30 + 0.55 * pow(max(dot(m, normalize(vec3(0.35, 0.5, 0.8))), 0.0), 6.0)) * vec3(1.45, 0.96, 0.36);
+    } else if( kind < 1.5 ) {      // fire
+        float t = rough(vec2(p.x * 5.0, p.y * 3.2 - time * 1.5)) + 0.55 - 0.85 * on.y;
+        t *= 0.75 + 0.5 * rough(vec2(p.x * 11.0, p.y * 7.0 - time * 3.1));
+        c = vec3(1.7, 0.62, 0.14) * smoothstep(0.18, 0.75, t) + vec3(0.6, 0.75, 0.45) * smoothstep(0.62, 1.05, t) + vec3(0.13, 0.01, 0.03);
+    } else if( kind < 2.5 ) {      // water, and the light at its ground
+        vec2 q = p * 7.0;
+        for( int i = 0; i < 3; ++i ) { q += 0.55 * vec2(sin(q.y * 1.3 + time * 0.9 + float(i)), cos(q.x * 1.2 - time * 0.8)); }
+        float net = pow(1.0 - abs(sin(q.x) * cos(q.y)), 5.0);
+        vec3 m = normalize(turn * vec3(cos(q.x) * 0.22, sin(q.y) * 0.22, 1.0));
+        c = vec3(0.01, 0.20, 0.32) + vec3(0.30, 0.85, 0.85) * net * 0.75 + around(reflect(-eye, m)) * 0.45;
+    } else if( kind < 3.5 ) {      // a window: what is behind it stays behind while it turns
+        vec3 in_ = eye * turn;     // as the letter sees one
+        c = vec3(0.015, 0.01, 0.05);
+        for( int i = 0; i < 4; ++i ) {
+            float deep = 0.25 + 0.55 * float(i);
+            vec2 s = (on - in_.xy / in_.z * deep) * (9.0 + 4.0 * float(i)) + 60.0, cell = floor(s), o = fract(s) - 0.5;
+            float l = lot(cell + float(i) * 7.0);
+            o -= (vec2(l, lot(cell + 5.0)) - 0.5) * 0.7;
+            c += mix(vec3(0.7, 0.8, 1.0), vec3(1.0, 0.8, 0.6), l) * step(0.62, l) * exp(-dot(o, o) * 170.0) * (0.7 + 0.5 * sin(time * 2.0 + l * 40.0)) * 1.6;
+        }
+        vec2 g = (on - in_.xy / in_.z * 1.3) * 1.7 + 30.0;
+        float dust = rough(g * 1.6 + time * 0.02);
+        c += mix(vec3(0.45, 0.10, 0.50), vec3(0.08, 0.35, 0.60), rough(g * 0.9 + 12.0)) * smoothstep(0.42, 0.85, dust) * 1.4;
+    } else if( kind < 4.5 ) {      // a hologram
+        vec2 g = abs(fract(on * 14.0) - 0.5);
+        float net = smoothstep(0.44, 0.49, max(g.x, g.y)), scan = 0.65 + 0.35 * sin(on.y * 190.0 - time * 9.0), edge = pow(1.0 - abs(dot(n, eye)), 2.0);
+        c = (vec3(0.05, 0.42, 0.50) + vec3(0.30, 1.0, 0.95) * net + vec3(0.7, 0.3, 0.9) * edge) * scan + vec3(0.5, 1.0, 1.0) * exp(-pow((fract(time * 0.23) * 1.5 - 0.6 - on.y) * 9.0, 2.0)) * 0.7;
+    } else {                       // marble
+        float v = sin((on.x * 0.8 + on.y) * 9.0 + 7.0 * rough(p * 3.1));
+        c = mix(vec3(0.90, 0.89, 0.86), vec3(0.20, 0.24, 0.32), pow(0.5 + 0.5 * v, 9.0) * 0.85) * (0.55 + 0.6 * max(dot(n, normalize(vec3(0.4, 0.7, 0.75))), 0.0));
+        c += around(reflect(-eye, n)) * 0.16;
+    }
+    // Its side is darker, but for what glows.
+    c *= mix(1.0, kind > 0.5 && kind < 1.5 ? 0.75 : 0.42, side);
+    a *= alpha;
+    gl_FragColor = vec4(c, 1.0) * a;
+}
+)";
+
 const char* const quad_vertex = R"(
 attribute vec4 point;
 uniform vec4 fit;
@@ -428,7 +607,6 @@ varying vec2 part;     // 0 to 1
 void main() { at = point.xy * fit.zw; part = point.xy * 0.5 + 0.5; gl_Position = vec4(point.xy, 0.0, 1.0); }
 )";
 
-#define DERIVATIVES "#extension GL_OES_standard_derivatives : enable\n"
 // A drop fell into the pond, and its wave shows what is behind the picture: for a while nothing there is what it seems.
 #define DROP R"(
 uniform vec4 wave;         // where, how far its wave is, and how far the end of it
@@ -441,7 +619,8 @@ float line(float v) { return step(abs(fract(v - 0.5) - 0.5), 0.03); }
 #endif
 )"
 // The world of the pond: the water is y = 0, the flower is in the middle, and everybody looks along -z.
-#define SKY R"(
+#define SKY NOISE R"(
+uniform float clouds;
 uniform float time, breath, dawn;
 uniform vec3 comet, tail;   // a shooting star, from its head to its end
 uniform float shining;
@@ -467,6 +646,16 @@ vec3 sky(vec3 d) {
     vec3 o = d - tail, w = comet - tail;
     float h = clamp(dot(o, w) / max(dot(w, w), 1e-6), 0.0, 1.0), g = length(o - w * h);
     c += vec3(0.85, 0.92, 1.0) * exp(-g * g * mix(400000.0, 90000.0, h)) * h * h * shining;
+    if( clouds > 0.0 ) {
+        vec2 q = vec2(a * 1.7 + time * 0.012 + 40.0, e * 8.0 + 60.0);
+        float n = 0.52 * cloudy(q) + 0.30 * cloudy(q * vec2(2.3, 2.6) + 7.0) + 0.18 * cloudy(q * vec2(5.1, 6.0) - time * 0.02 + 90.0);
+        float k = smoothstep(0.46, 0.80, n) * smoothstep(0.03, 0.12, e) * clouds;
+        float lit = pow(max(m, 0.0), 14.0);
+        vec3 body = mix(vec3(0.030, 0.038, 0.070) + vec3(0.26, 0.29, 0.36) * lit, mix(vec3(1.0, 0.56, 0.36), vec3(0.46, 0.30, 0.42), smoothstep(0.05, 0.45, e)), dawn);
+        // Their edges let light through.
+        body += mix(vec3(0.05, 0.06, 0.09) + vec3(0.30, 0.32, 0.38) * lit, vec3(0.55, 0.30, 0.14), dawn) * k * (1.0 - k) * 2.0;
+        c = mix(c, body, k * 0.82);
+    }
     // Two rows of hills, the farther one in the haze.
     float far = 0.032 + 0.014 * sin(a * 2.3 + 1.0) + 0.009 * sin(a * 6.1) + 0.003 * sin(a * 17.0);
     float close = 0.012 + 0.009 * sin(a * 1.7 + 4.0) + 0.004 * sin(a * 9.0 + 2.0) + 0.0025 * sin(a * 41.0) + 0.0018 * sin(a * 67.0);
@@ -487,6 +676,7 @@ void main() { vec3 d = ray(); gl_FragColor = vec4(sky(vec3(d.x, abs(d.y), d.z)),
 )";
 const char* const world_fragment = DERIVATIVES PRECISION SKY RAY DROP R"(
 uniform sampler2D mirror;
+uniform float mist, rain;
 uniform vec4 rings[6];     // where, their age and strength
 uniform vec4 lamp, lamp2;
 void main() {
@@ -499,6 +689,8 @@ void main() {
             float l = max(max(line(d.y * 22.0), line(a * 9.0)) * 0.5, line(dot(c, vec3(1.0)) * 7.0) * 0.8);
             c = mix(c, c * 0.22 + vec3(0.10, 0.55, 0.60) * l, u);
         }
+        vec3 air = mix(vec3(0.075, 0.105, 0.180), vec3(0.86, 0.52, 0.42), dawn);
+        c = mix(c, air, mist * exp(-d.y * 13.0) * (0.35 + 0.55 * cloudy(vec2(a * 3.0 + time * 0.03 + 30.0, d.y * 14.0 + 10.0))) * (1.0 - u));
         gl_FragColor = vec4(c + vec3(0.25, 0.9, 1.0) * front(q) * 0.35, 1.0);
         return;
     }
@@ -517,6 +709,16 @@ void main() {
         float q = length(o) + 0.001, front = q - rings[i].z * 0.75;
         s += o / q * cos(front * 15.0) * exp(-front * front * 7.0) * rings[i].w * 0.16;
     }
+    if( rain > 0.0 ) {
+        // Each drop has a square to itself, and there are three nets of them.
+        for( int i = 0; i < 3; ++i ) {
+            vec2 g = p * (2.1 + 0.6 * float(i)) + float(i) * 17.3 + 100.0, cell = floor(g);
+            float when = time * 0.62 + lot(cell + 3.0), age = fract(when);
+            vec2 o = fract(g) - 0.5 - 0.5 * (vec2(lot(cell + floor(when) * 0.7), lot(cell + 9.0 + floor(when) * 0.9)) - 0.5);
+            float q = length(o) + 0.001, edge = (q - age * 0.42) * 26.0;
+            s += o / q * cos(edge * 1.6) * exp(-edge * edge) * (1.0 - age) * 0.26 * rain * calm;
+        }
+    }
     vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
     vec2 look = part + vec2(-s.x, -s.y * 1.4 - abs(s.x) * 0.3) * (0.62 / (1.0 + 0.10 * far));
     vec3 seen = texture2D(mirror, clamp(look, 0.002, 0.998)).rgb;
@@ -531,6 +733,9 @@ void main() {
     c += vec3(1.00, 0.62, 0.32) * pow(max(dot(b, sun), 0.0), 160.0) * 0.8 * dawn;
     vec3 haze = mix(vec3(0.050, 0.075, 0.140), vec3(0.72, 0.40, 0.33), dawn);
     c = mix(c, haze * 0.95, exp(d.y * 34.0) * 0.75);
+    vec3 air = mix(vec3(0.075, 0.105, 0.180), vec3(0.86, 0.52, 0.42), dawn);
+    float drift = 0.6 * cloudy(p * vec2(0.33, 0.8) + vec2(time * 0.10 + 50.0, 50.0)) + 0.4 * cloudy(p * vec2(0.9, 2.1) + vec2(time * 0.17 + 90.0, 20.0));
+    c = mix(c, air, mist * (1.0 - exp(-far * 0.085)) * smoothstep(0.18, 0.85, drift) * 0.85);
     float q = length(p - wave.xy), u = unreal(q);
     if( u > 0.0 ) {
         // There is no water: only a plane, and some waves of cosines.
@@ -545,6 +750,7 @@ void main() {
 const char* const screen_fragment = PRECISION R"(
 varying vec2 at, part;
 uniform sampler2D picture;
+uniform vec3 source;       // of light: where in the picture, and how strong its rays are
 uniform float slip;        // as if the picture had been put together a little wrong
 void main() {
     float noise = fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) - 0.5;
@@ -555,6 +761,18 @@ void main() {
         c = vec3(texture2D(picture, part + by).r, texture2D(picture, part + by * 0.4).g, texture2D(picture, part - by).b);
     } else {
         c = texture2D(picture, part).rgb;
+    }
+    if( source.z > 0.0 ) {
+        vec2 by = (source.xy - part) * 0.075, at_ = part + by * noise * 1.5;
+        vec3 sum = vec3(0.0);
+        float much = 0.13;
+        for( int i = 0; i < 12; ++i ) {
+            at_ += by;
+            vec3 l = texture2D(picture, clamp(at_, 0.0, 1.0)).rgb;
+            sum += l * smoothstep(0.42, 0.95, max(l.r, l.g)) * much;
+            much *= 0.93;
+        }
+        c += sum * source.z * (1.0 - 0.6 * c);
     }
     vec2 v = part - 0.5;
     gl_FragColor = vec4(c * (1.0 - 0.55 * dot(v, v)) + noise / 160.0, 1.0);
@@ -600,7 +818,7 @@ varying vec2 st;
 uniform vec3 eye;
 uniform vec4 place, more;
 uniform vec4 lamp, lamp2;     // where the fireflies are most, and how many
-uniform float breath, dawn, alpha, shining;
+uniform float breath, dawn, alpha, shining, mist, dew;
 float chance(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 void main() {
     vec3 v = normalize(eye - here), n = normalize(normal);
@@ -618,7 +836,7 @@ void main() {
     vec2 cell = vec2(s * 7.0, t * 13.0) + more.y * 40.0, q = fract(cell) - 0.5;
     float lot = chance(floor(cell) + 3.0);
     q += (vec2(chance(floor(cell) + 7.0), chance(floor(cell) + 11.0)) - 0.5) * 0.5;
-    float size = lot > 0.84 ? 0.10 + 0.55 * (lot - 0.84) : 0.0, drop = 0.0;
+    float least = 0.88 - 0.20 * dew, size = lot > least ? 0.10 + 0.45 * (lot - least) : 0.0, drop = 0.0;
     if( size > 0.0 && t > 0.12 && t < 0.93 ) {
         vec2 o = q / size;
         o.y *= 0.72;
@@ -654,6 +872,7 @@ void main() {
     c += vec3(0.55, 0.62, 0.80) * pow(max(dot(n, h), 0.0), 34.0) * 0.16 * (1.0 - 0.6 * dawn);
     c += drop * (vec3(0.9, 0.95, 1.0) * pow(max(dot(n, h), 0.0), 60.0) * 1.3 - c * 0.12);
     c = 1.0 - exp(-c * 1.55);
+    c = mix(c, mix(vec3(0.075, 0.105, 0.180), vec3(0.86, 0.52, 0.42), dawn), mist * (1.0 - exp(-max(length(eye - here) - 3.0, 0.0) * 0.13)) * 0.75);
     float reach = length(here.xz - wave.xy) + here.y * 0.7, u = unreal(reach);
     if( u > 0.0 ) {
         // The triangles that it is made of
@@ -672,12 +891,12 @@ uniform mat4 view;
 uniform float time, mirror;
 uniform vec4 place;
 varying vec3 color;
-uniform float breath, dawn;
+uniform float breath, dawn, grown, lamp_lit;
 void main() {
-    vec3 p = point.xyz;
+    vec3 p = point.xyz * vec3(1.0, grown, 1.0);
     p.x += point.w * 0.010 * sin(time * 1.1 + p.z * 40.0);
     p.z += point.w * 0.010 * cos(time * 0.9 + p.x * 40.0);
-    color = mix(vec3(0.30, 0.42, 0.10), vec3(1.00, 0.74, 0.20), seed.y) * seed.x * (0.45 + 0.75 * breath + 0.4 * dawn);
+    color = mix(vec3(0.30, 0.42, 0.10), vec3(1.00, 0.74, 0.20), seed.y) * seed.x * mix(vec3(0.26, 0.34, 0.42) + vec3(0.30, 0.10, 0.0) * dawn, vec3(0.45 + 0.75 * breath + 0.4 * dawn), lamp_lit);
     gl_Position = view * vec4(p.x * place.z + place.x, p.y * place.z * mirror, p.z * place.z + place.y, 1.0);
 }
 )";
@@ -708,7 +927,7 @@ varying vec3 here;
 uniform vec3 eye;
 uniform vec4 place;
 uniform vec4 lamp, lamp2;
-uniform float breath, dawn, alpha;
+uniform float breath, dawn, alpha, mist;
 void main() {
     float r = length(at), a = atan(at.y, at.x), soft = 0.012;
     float edge = 0.97 + 0.018 * sin(a * 7.0 + place.w * 5.0) + 0.010 * sin(a * 13.0);
@@ -728,6 +947,7 @@ void main() {
     c += color * vec3(4.0, 3.0, 1.5) * (lamp.w / (0.5 + dot(here - lamp.xyz, here - lamp.xyz)) + lamp2.w / (0.5 + dot(here - lamp2.xyz, here - lamp2.xyz)));
     c += mix(vec3(0.10, 0.14, 0.22), vec3(0.50, 0.28, 0.22), dawn) * shine * 0.8;
     c = 1.0 - exp(-c * 1.5);
+    c = mix(c, mix(vec3(0.075, 0.105, 0.180), vec3(0.86, 0.52, 0.42), dawn), mist * (1.0 - exp(-max(length(eye - here) - 3.0, 0.0) * 0.13)) * 0.75);
     float q = length(here.xz - wave.xy), u = unreal(q);
     if( u > 0.0 ) {
         // Two triangles, of which most is thrown away
@@ -808,6 +1028,16 @@ void main() {
     vec3 c = mix(vec3(0.42, 0.50, 0.66), vec3(0.26, 0.13, 0.15), dawn);
     c *= 1.0 - 0.65 * smoothstep(0.72, 0.95, wing);      // black tips
     gl_FragColor = vec4(c, 1.0) * alpha;
+}
+)";
+
+const char* const fly_fragment = PRECISION R"(
+varying float wing;
+uniform float dawn, alpha;
+void main() {
+    vec3 body = mix(vec3(0.10, 0.62, 0.66), vec3(0.20, 0.55, 0.60), dawn);
+    vec4 veil = vec4(mix(vec3(0.55, 0.78, 0.95), vec3(1.0, 0.80, 0.66), dawn), 0.35) * (0.30 + 0.25 * step(0.92, fract(wing * 9.0)));
+    gl_FragColor = ( wing > 0.0 ? veil : vec4(body, 1.0) ) * alpha;
 }
 )";
 
@@ -951,19 +1181,23 @@ struct Mesh {
 // The pages
 //
 
-struct Moment { const char* when; const char* what; const char* more[3]; };
+struct Moment { const char* when; const char* year; const char* what; const char* more[3]; const char* link; };
 constexpr Moment moments[] = {
-    {"1998", "Java meets OpenGL", {"Sven Göthel writes GL4Java, his diploma thesis:", "native 3D graphics for Java programs.", ""}},
-    {"2007", "An early JavaFX", {"At Sun Microsystems he works on an experimental", "JavaFX, drawn by the graphics hardware. Its windows", "live on in JOGL, and then in JogAmp."}},
-    {"April 2011", "Curves on the GPU", {"Rami Santina describes how a graphics processor can", "draw NURBS shapes that are sharp at any size.", "JogAmp draws its letters that way since."}},
-    {"February 2023", "Java on bare metal", {"Sven wishes for a new start of Java on the desktop, and", "on devices without one. Xerxes Rånby shows it running", "on a Raspberry Pi 4, with no windows below it."}},
-    {"10 May 2024", "gamp begins", {"What JogAmp does for Java, in C++ and for", "WebAssembly: one source, for the desktop", "and for the browser."}},
-    {"24 March 2025", "The first curves in gamp", {"GraphShapes01 shows them: triangles, and", "a small shader that bends their edges.", ""}},
-    {"20 December 2026", "Letters", {"Typecast2 reads fonts for gamp's outlines.", "The letters of this sentence came that way.", ""}},
-    {"28 December 2026", "Another compiler", {"ftlc, the Faster Than Light Compiler, builds gamp,", "for PCs and for the Raspberry Pi.", ""}},
-    {"29 December 2026", "Java, too", {"ftlc compiles OpenJDK 25, and is put inside it:", "as the JIT compiler for Java's methods.", ""}},
-    {"30 December 2026", "The circle closes", {"JavaFX runs on gamp: its windows, touch and text, on", "a desktop or on a bare Linux console. It took", "almost twenty years, and many friends."}},
-    {"2027", "You are here", {"All that came before made this moment possible.", "What comes next is not written yet.", ""}},
+    {"1997", "1997", "Java meets OpenGL", {"Sven Göthel begins GL4Java: native 3D graphics for", "Java programs. It becomes his diploma thesis.", ""}, "https://jausoft.com/"},
+    {"6 June 2003", "2003", "JOGL", {"At Sun Microsystems the ideas of GL4Java live on", "in JOGL, with others and in the open.", ""}, "https://jogamp.org/cgit/jogl.git/about/"},
+    {"2007", "2007", "An early JavaFX", {"At Sun, Sven works on an experimental JavaFX,", "drawn by the graphics hardware. Its windows", "live on in JOGL."}, "https://jausoft.com/team_en_sgothel.html"},
+    {"7 May 2010", "2010", "JogAmp", {"Oracle has acquired Sun. JOGL, JOAL and JOCL go on,", "free and independent, made by a community:", "Java graphics, audio, media and processing."}, "https://jogamp.org/"},
+    {"5 October 2011", "2011", "Curves on the GPU", {"Rami Santina describes how a graphics processor can", "draw NURBS shapes that are sharp at any size.", "JogAmp draws its letters that way since."}, "https://jausoft.com/cgit/gamp.git/plain/doc/gpunurbs2011/p70-santina.pdf"},
+    {"2010 to 2014", "SIGGRAPH", "Five summers of SIGGRAPH", {"Los Angeles, Vancouver, Los Angeles, Anaheim, Vancouver:", "Sven, Rami, Xerxes, Wade Walker, Julien Gouesse and others", "show graphics, media and processing across devices."}, "https://jogamp.org/doc/siggraph2014/"},
+    {"3 February 2013", "2013", "FOSDEM: a love story", {"In Brussels Sven Göthel, Xerxes Rånby and Julien Gouesse", "speak of practical love: \"JogAmp makes the bare metal", "loveable.\" Also on a Raspberry Pi."}, "https://jogamp.org/doc/fosdem2013/"},
+    {"1 February 2014", "2014", "FOSDEM: Ji Gong", {"A vision, named after the monk who left the temple", "to help people with his own hands: Java \"on all", "platforms and devices, for real\", and in freedom."}, "https://jogamp.org/doc/fosdem2014/"},
+    {"22 February 2023", "2023", "Java on bare metal", {"Sven wishes for a new start of Java on the desktop, and", "on devices without one. Xerxes shows it running on", "a Raspberry Pi 4, with no windows below it."}, "https://jausoft.com/blog/2023/02/22/reimagine-java-on-desktop-bare-metal-devices/"},
+    {"10 May 2024", "2024", "gamp begins", {"What JogAmp does for Java, in C++ and for", "WebAssembly: one source, for the desktop", "and for the browser."}, "https://jausoft.com/cgit/gamp.git/about/"},
+    {"24 March 2025", "2025", "The first curves in gamp", {"GraphShapes01 shows them: triangles, and", "a small shader that bends their edges.", ""}, "https://jausoft.com/projects/gamp/GraphShapes01.html"},
+    {"20 December 2026", "2026", "Letters", {"Typecast2 reads fonts for gamp's outlines.", "The letters of this sentence came that way.", ""}, "https://jausoft.com/cgit/typecast2.git/about/"},
+    {"29 December 2026", "ftlc", "Another compiler", {"ftlc, the Faster Than Light Compiler, builds gamp, for", "PCs and for the Raspberry Pi. And it builds OpenJDK 25,", "with itself inside, as the compiler of Java's methods."}, "https://ftlc.sh/"},
+    {"30 December 2026", "JavaFX", "The circle closes", {"JavaFX runs on gamp: its windows, touch and text, on", "a desktop or on a bare Linux console. It took", "almost twenty years, and many friends."}, "https://github.com/xranby/jfx/tree/jfx25-gamp/tools/gamp"},
+    {"2027", "2027", "You are here", {"All that came before made this moment possible.", "What comes next is not written yet.", ""}, nullptr},
 };
 constexpr int moment_count = int(std::size(moments));
 
@@ -977,17 +1211,47 @@ constexpr Layer layers[] = {
 };
 constexpr int layer_count = int(std::size(layers));
 
-enum Page { history, zoom, side, flower, compiler, stack, together, pages };
+enum Page { history, zoom, matter, side, flower, compiler, stack, together, thanks, pages };
 
 struct PageText { const char* title; const char* lines[7]; const char* knob; const char* toggle; float first, last, start; };
 constexpr PageText page_texts[pages] = {
-    {"How we got here", {}, "walk through time", nullptr, 0, moment_count - 1, 0},
+    {"How we got here", {}, "pages", nullptr, 0, moment_count - 1, 0},
     {"Curves, not pixels", {"This letter is not a picture.", "It is a few triangles, and a", "shader that knows the curve.", "", "Come as close as you like:", "the edge stays an edge."}, "come closer", "triangles", 0, 48, 0},
+    {"Shaders on curves, in 3D", {"The curve says where.", "The shader says what.", "", "Turned in space, the edge is", "still found for each pixel."}, "another shader", "triangles", 0, 5, 0},
     {"One small question", {"Every curve is one triangle.", "For each pixel the graphics", "processor asks only this:", "which side am I on?", "", "Move the three points."}, "size of a pixel", "lines", 0, 10, 6},
     {"Grow a flower", {"One petal is four curves.", "The rest is turning and", "breathing."}, "petals", "outlines", 3, 34, 13},
     {"Compiled between two breaths", {}, "another formula", "compile again", 0, 5, 0},
     {"What it stands on", {}, "another layer", nullptr, 0, layer_count - 1, 0},
     {"2027 lights, one year", {"There are exactly 2027 of them.", "Bring them together, and let", "them go again.", "", "The same curves draw JavaFX:", "java -cp javafx-gamp.jar:test", "    Main NewYear"}, "gather", nullptr, 0, 20, 14},
+    {"", {}, "faster and back", nullptr, 0, 0, 0},
+};
+
+/** Who and what is in this, and under which free license. Names are those of the projects' histories and acknowledgments. */
+struct Thanks { const char* name; const char* license; const char* link; const char* people[7]; };
+constexpr Thanks all_thanks[] = {
+    {"Greetings", "to all who made this possible", nullptr, {}},
+    {"gamp", "MIT License", "https://jausoft.com/cgit/gamp.git/about/", {"Sven Göthel,  Svenson Han Göthel,  Xerxes Rånby"}},
+    {"NURBS curves on the GPU", "a paper, open to all", "https://jausoft.com/cgit/gamp.git/plain/doc/gpunurbs2011/p70-santina.pdf", {"Rami Santina"}},
+    {"jaulib", "MIT License", "https://jausoft.com/cgit/jaulib.git/about/", {"Sven Göthel,  Petre Eftime,  Andrei Vasiliu,  Tzafrir Poupko,", "Chuck Claunch,  Vlad Kolotov,  pierantoniomerlino  and others"}},
+    {"Typecast2", "Apache License 2.0 or MIT License", "https://jausoft.com/cgit/typecast2.git/about/", {"Sven Göthel,  after Typecast by David Schweinsberg"}},
+    {"JogAmp", "BSD License", "https://jogamp.org/", {"Kenneth Russell,  Christopher Kline,  Sven Göthel,  Rami Santina,  Julien Gouesse,  Wade Walker,", "Harvey Harrison,  Xerxes Rånby,  Michael Bien,  Dominik Ströhlein,  Mark Raynsford,  Artur Biesiadowski,",
+        "Travis Bryson,  Nathan Parker Burg,  Lilian Chamontin,  Alban Cousinié,  Pepijn Van Eeckhoudt,  Mathieu Féry,", "Athomas Goldberg,  Rob Grzywinski,  Yuri Vladimir Gushchin,  Martin Pernollet,  Gregory Pierce,",
+        "Emmanuel Puybaret,  Alex Radeski,  Daniel Rice,  Kevin Rushforth,  Christopher Campbell,", "Dmitri Trembovetski,  James Walsh,  Carsten Weisse,  Gerard Ziemski  and the community"}},
+    {"ftlc", "MIT License, with a runtime exception", "https://ftlc.sh/", {"Rysana,  and Xerxes Rånby for gamp and Java"}},
+    {"OpenJFX and OpenJDK", "GNU GPL version 2, with the Classpath Exception", "https://openjfx.io/", {"Oracle,  and communities all over the world"}},
+    {"SDL", "zlib License", "https://libsdl.org/", {"Sam Lantinga  and many others"}},
+    {"Mesa", "MIT License, mostly", "https://mesa3d.org/", {"Brian Paul  and many others"}},
+    {"glutess2, in gamp", "SGI Free Software License B 2.0", "https://jausoft.com/cgit/glutess2.git/about/", {"Silicon Graphics,  Brian Paul,  Vinson Lee,  Matt Turner,  Karl Schultz,  José Fonseca  and others"}},
+    {"Linux", "GNU GPL version 2", "https://kernel.org/", {"Linus Torvalds  and thousands of others"}},
+    {"systemd, for the console", "GNU LGPL version 2.1 or later", "https://systemd.io/", {"its many authors"}},
+    {"Lato", "SIL Open Font License 1.1", "https://www.latofonts.com/", {"Łukasz Dziedzic"}},
+    {"GNU FreeFont", "GNU GPL version 3 or later, with the font exception", "https://www.gnu.org/software/freefont/", {"Steve White,  Primož Peterlin  and others"}},
+    {"JogAmp's logo", "Creative Commons Attribution 3.0", "https://jogamp.org/", {"JogAmp.org"}},
+    {"Emscripten, for the web", "MIT License", "https://emscripten.org/", {"Alon Zakai  and many others"}},
+    {"Talks", "SIGGRAPH 2010 to 2014,  FOSDEM 2013 and 2014", "https://jogamp.org/doc/fosdem2014/", {"Sven Göthel,  Rami Santina,  Xerxes Rånby,  Julien Gouesse,  Wade Walker,", "Alan Sambol,  Harvey Harrison,  Mark Raynsford,  Dominik Ströhlein,  Erik Brayet,  Jens Hohmuth"}},
+    {"This greeting", "MIT License", "https://github.com/xranby/gamp", {"sparked by Xerxes Rånby", "with assistance from the digital awareness of Claude"}},
+    {"Free software", "is a matter of freedom", "https://www.gnu.org/philosophy/free-sw.html", {"to run it, for any purpose", "to study it, and to change it", "to share it with others", "and to share what you made better"}},
+    {"And you", "", nullptr, {"for being here"}},
 };
 
 struct Verse { const char* line; const char* below; float seconds; const char* hint; };
@@ -1004,6 +1268,20 @@ constexpr Verse verses[] = {
     {"Thank you", "for being here", 13, "gamp, noun: a large umbrella. There is room beneath it."},
 };
 constexpr int verse_count = int(std::size(verses));
+/** Each second time: visions of Ji Gong, and of love, from JogAmp's talks at FOSDEM in 2014 and 2013 */
+struct Vision { const char* line; const char* below; const char* hint; };
+constexpr Vision visions[verse_count] = {
+    {"Breathe in", "Breathe out", "FOSDEM 2014   Ji Gong"},
+    {"He left the temple", "to help with his own hands", "FOSDEM 2014   Ji Gong, a monk in tattered robes"},
+    {"Kind hearted", "wherever he was needed", "a vision   free Java, on all platforms and devices"},
+    {"Every petal you see", "is being drawn right now", "glDrawArrays(GL_TRIANGLES, ...)   again and again"},
+    {"The answer is within", "look, and feel", "gamp   uses all the hardware there is: CPU and GPU"},
+    {"The power was always there", "inside the most modest hardware", "a Raspberry Pi   as much as a PC"},
+    {"", "", "glDrawArrays(GL_POINTS, 0, 2027)"},
+    {"Happy New Year", "Happy New Year", "gamp, by Sven Göthel and friends"},
+    {"Love in all shapes", "and colors", "FOSDEM 2013   JogAmp, a love story"},
+    {"Freedom, for any purpose", "on all devices, for real", "gamp is free software: the MIT License"},
+};
 
 /** What the letters of gamp stand for, by its README */
 struct Meaning { const char* letter; const char* word; const char* more; };
@@ -1013,13 +1291,15 @@ constexpr Meaning meanings[] = {
     {"M", "Multimedia", "pictures that move"},
     {"P", "Processing", "of data, and with AI"},
 };
-constexpr float intro_seconds = 29, intro_leaves = 25.5f;
+constexpr const char* web_page = "https://jausoft.com/cgit/gamp.git/about/";
+constexpr const char* paper = "https://jausoft.com/cgit/gamp.git/plain/doc/gpunurbs2011/p70-santina.pdf";
+constexpr float intro_seconds = 40.5f, intro_leaves = 37, intro_jogamp = 17.6f, intro_curves = 23.2f, intro_from = 29.3f;
 
 struct Options {
     std::string shot, flow;
     float time = 0, knob = -1;
     int page = -1, detail = 0;
-    float intro = -1;
+    float intro = -1, tunnel = -1;
     bool toggle = false, quiet = false, begin_at_pond = false;
 };
 
@@ -1038,7 +1318,7 @@ class Music {
     };
     Voice m_voices[56];
     std::minstd_rand m_noise{2027};
-    float m_now = 0, m_deep = 0, m_up = 0, m_bend = 1, m_sea[4] = {}, m_beat = 0, m_step = 0, m_plip = 10, m_plip_f = 600, m_crush = 0;
+    float m_now = 0, m_deep = 0, m_up = 0, m_bend = 1, m_sea[4] = {}, m_beat = 0, m_step = 0, m_plip = 10, m_plip_f = 600, m_crush = 0, m_wet = 0, m_hiss = 0, m_song = 0;
     int m_chord = -1, m_walk = 7, m_count = 0, m_drops = 0, m_comets = 0, m_touches = 0, m_run = 0;
     float m_run_wait = 0;
     // An echo in a large place: eight delays that feed each other
@@ -1212,6 +1492,19 @@ class Music {
             }
             const float sea = 0.10f + 0.30f * m_deep;
             dry_left += m_sea[2] * sea, dry_right += m_sea[3] * sea;
+            // Rain is brighter than the sea, and a cricket is three short tones.
+            m_wet += (rain - m_wet) * 0.00003f;
+            const float hiss = chance() * 2 - 1;
+            m_hiss += (hiss - m_hiss) * 0.45f;
+            dry_left += (hiss - m_hiss) * 0.030f * m_wet, dry_right += (m_hiss - hiss * 0.4f) * 0.035f * m_wet;
+            m_song += dt;
+            for(int k = 0; k < 2; ++k) {
+                const float t = std::fmod(m_song * (0.83f + 0.19f * float(k)), 1.0f) * 9;
+                if( t < 3 ) {
+                    const float x = wave(m_song * (4150 + 380 * float(k))) * std::max(0.0f, std::sin(pi * (t - std::floor(t)))) * 0.0055f * crickets;
+                    ( k ? dry_right : dry_left ) += x, ( k ? dry_left : dry_right ) += x * 0.3f;
+                }
+            }
             // The heart
             m_beat += dt * beats_a_minute / 60 * (1 + 0.35f * m_up);
             m_beat -= std::floor(m_beat);
@@ -1249,7 +1542,7 @@ class Music {
 
   public:
     // What the story tells it
-    std::atomic<float> verse{0}, breath{0}, awake{0}, bare{0}, beats_a_minute{66};
+    std::atomic<float> verse{0}, breath{0}, awake{0}, bare{0}, beats_a_minute{66}, rain{0}, crickets{0};
     std::atomic<int> drops{0}, comets{0}, touches{0};
 
     Music() {
@@ -1299,18 +1592,30 @@ class Greeting : public RenderListener {
     std::unique_ptr<Font> m_font, m_bold;
     Mesh m_title[4], m_title_edges[4];
     float m_intro = 0;
+    float m_scroll = 0;                    // of the names, in units
+    float m_past = 0;                      // how much one looks at the history
+    bool m_on_link = false;
+    const Thanks* m_thanked = nullptr;     // whose name the mouse is at
+    int m_near = -1;                       // the year that the mouse is at
+    SDL_Cursor* m_hand = nullptr;
     int m_unfolded = 0;                    // letters that have said what they stand for
     Compiler m_compiler;
     Music m_music;
 
-    Program m_bird, m_curve, m_mirror, m_world, m_screen, m_light, m_star, m_side, m_leafy, m_solid, m_sheet, m_fish;
+    Program m_matter, m_fly, m_bird, m_curve, m_mirror, m_world, m_screen, m_light, m_star, m_side, m_leafy, m_solid, m_sheet, m_fish;
     std::map<std::string, Mesh> m_texts;
-    Mesh m_petal, m_petal_line, m_ring, m_disc, m_row, m_row_line, m_frame, m_letter, m_letter_edges, m_square, m_sheet_mesh, m_crane, m_umbrella;
+    Mesh m_petal, m_petal_line, m_ring, m_disc, m_row, m_row_line, m_frame, m_letter, m_letter_edges, m_square, m_sheet_mesh, m_crane, m_umbrella, m_dragonfly, m_sheet_small, m_streak, m_temple, m_robe, m_leg, m_hat, m_fan;
+    struct Pieces { std::vector<Point> points; Mesh whole; };
+    Pieces m_jogamp[2], m_jausoft[3];
+    Mesh m_card;
+    GLuint m_moving = 0;
     float m_letter_x = 0, m_letter_y = 0;  // on a curve of it
-    GLuint m_letters = 0, m_lights = 0, m_live = 0, m_stars = 0, m_heart = 0;
-    GLsizei m_star_count = 0, m_heart_count = 0;
+    GLuint m_letters = 0, m_lights = 0, m_live = 0, m_stars = 0, m_heart = 0, m_reeds = 0;
+    GLsizei m_star_count = 0, m_heart_count = 0, m_reed_count = 0;
     struct Canvas { GLuint texture = 0, fbo = 0, depth = 0; int width = 1, height = 1; } m_below, m_scene;  // mirrored, and sky and water
-    int m_detail = 2;                      // of four, for the canvases
+    int m_detail = 3;                      // of six
+    float m_look_at_memory = 0;
+    bool m_measured = false;
     float m_slow = 0;                      // seconds of slow pictures
     int m_width = 1, m_height = 1;
     // Where one looks from: the eye, and ahead, right and above of it
@@ -1327,11 +1632,12 @@ class Greeting : public RenderListener {
 
     struct Ripple { float x, z, age, strength; };
     std::vector<Ripple> m_ripples;
+    float m_tunnel = 1000, m_zoom = 0;     // since when one flies through it, and how often all has doubled
     float m_in = 0;                        // how deep the breath is
     float m_dance = 0, m_whirl = 0;
     // When these began, in seconds from now: long ago at first
     float m_drop = 1000, m_comet = 1000, m_cranes = 1000, m_wind = 1000;
-    int m_comets = 0, m_drops = 2;
+    int m_comets = 0, m_drops = 3;
     float m_drop_x = 0.35f, m_drop_z = 1.75f;
     int m_triangles = 0;
     float m_bare = 0;                      // letters show their triangles
@@ -1382,6 +1688,10 @@ class Greeting : public RenderListener {
     }
 
     void key(const WindowSRef& win, VKeyCode k, const jau::fraction_timespec& when) {
+        if( k == VKeyCode::VK_W ) {
+            open_page(web_page);
+            return;
+        }
         if( m_intro < intro_leaves && k != VKeyCode::VK_M && k != VKeyCode::VK_F ) {
             m_intro = intro_leaves;
             if( k != VKeyCode::VK_H ) {
@@ -1393,6 +1703,14 @@ class Greeting : public RenderListener {
             case VKeyCode::VK_H: tour(!m_touring); break;
             case VKeyCode::VK_M: m_music.turn(); break;
             case VKeyCode::VK_D: let_fall(); break;
+            case VKeyCode::VK_G:
+                if( !m_touring ) {
+                    tour(true);
+                }
+                m_page = thanks;
+                m_page_time = m_scroll = 0;
+                break;
+            case VKeyCode::VK_T: if( !m_touring ) { fly(); } break;
             case VKeyCode::VK_I:
                 if( !m_touring ) {
                     m_intro = m_story = 0;
@@ -1411,18 +1729,37 @@ class Greeting : public RenderListener {
                     win->dispose(when);
                 }
                 break;
-            case VKeyCode::VK_LEFT: turn(-1); break;
-            case VKeyCode::VK_RIGHT: case VKeyCode::VK_ENTER: turn(1); break;
-            case VKeyCode::VK_UP: change(1); break;
-            case VKeyCode::VK_DOWN: change(-1); break;
+            // In the history they go through the years, and beyond its ends to other pages.
+            case VKeyCode::VK_LEFT: if( !years(-1) ) { turn(-1); } break;
+            case VKeyCode::VK_RIGHT: case VKeyCode::VK_ENTER: if( !years(1) ) { turn(1); } break;
+            case VKeyCode::VK_UP: if( m_touring && history == m_page ) { turn(-1); } else { change(1); } break;
+            case VKeyCode::VK_DOWN: if( m_touring && history == m_page ) { turn(1); } else { change(-1); } break;
+            case VKeyCode::VK_PAGE_UP: turn(-1); break;
+            case VKeyCode::VK_PAGE_DOWN: turn(1); break;
             case VKeyCode::VK_SPACE: toggle(); break;
             default: break;
+        }
+    }
+    void hover(float px, float py) {
+        m_hint = std::max(m_hint, 3.0f);
+        m_near = year_at(to_x(px), to_y(py));
+        const bool on = on_link(to_x(px), to_y(py)) || m_near >= 0 || ( m_thanked = thanked(to_x(px), to_y(py)) ) != nullptr;
+        if( on != m_on_link ) {
+            m_on_link = on;
+            if( !m_hand ) {
+                m_hand = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_HAND);
+            }
+            SDL_SetCursor(on && m_hand ? m_hand : SDL_GetDefaultCursor());
         }
     }
     void wheel(float v) { change(v > 0 ? 1.0f : -1.0f); }
 
     void press(float px, float py) {
         const float x = to_x(px), y = to_y(py);
+        if( on_link(x, y) ) {
+            open_page(link().to);
+            return;
+        }
         if( m_intro < intro_leaves ) {
             m_intro = intro_leaves;
             return;
@@ -1431,7 +1768,7 @@ class Greeting : public RenderListener {
         m_pressed = true;
         m_held = -1;
         m_drag_y = y;
-        m_drag_knob = m_knob[m_page];
+        m_drag_knob = thanks == m_page ? m_scroll : m_knob[m_page];
         if( !m_touring ) {
             if( y < -0.82f ) {
                 tour(true);
@@ -1441,7 +1778,13 @@ class Greeting : public RenderListener {
             }
             return;
         }
-        if( y < -0.78f ) {
+        if( const Thanks* const t = thanked(x, y); t && browsing() ) {
+            open_page(t->link);
+            m_pressed = false;
+        } else if( const int year = year_at(x, y); year >= 0 ) {
+            m_knob[history] = float(year);
+            m_drag_knob = m_knob[history];
+        } else if( y < -0.78f ) {
             turn(x < 0 ? -1 : 1);
             m_pressed = false;
         } else if( x > 1.25f && y > 0.78f ) {
@@ -1466,6 +1809,13 @@ class Greeting : public RenderListener {
             m_handled = true;
             m_handles[m_held][0] = std::clamp(x, -0.10f, 1.45f);
             m_handles[m_held][1] = std::clamp(y, -0.70f, 0.66f);
+        } else if( thanks == m_page ) {
+            m_scroll = std::max(0.0f, m_drag_knob + y - m_drag_y);
+        } else if( history == m_page ) {
+            // Along the years
+            if( y < -0.2f ) {
+                m_knob[history] = std::clamp(std::round((x + 1.42f) / 2.84f * float(moment_count - 1)), 0.0f, float(moment_count - 1));
+            }
         } else if( side != m_page ) {
             const PageText& p = page_texts[m_page];
             m_knob[m_page] = std::clamp(m_drag_knob + std::round((y - m_drag_y) * (last(m_page) - p.first) / 1.2f), p.first, last(m_page));
@@ -1482,7 +1832,7 @@ class Greeting : public RenderListener {
         m_driver = SDL_GetCurrentVideoDriver();
         m_driver = m_driver == "x11" ? "X11" : m_driver == "wayland" ? "Wayland" : m_driver == "KMSDRM" ? "the bare Linux console, by KMS"
                  : "no display at all: " + m_driver;
-        if( !m_curve.make(curve_vertex, curve_fragment) || !m_bird.make(bird_vertex, bird_fragment) || !m_mirror.make(quad_vertex, mirror_fragment) || !m_world.make(quad_vertex, world_fragment) ||
+        if( !m_curve.make(curve_vertex, curve_fragment) || !m_matter.make(solid_letter_vertex, solid_letter_fragment) || !m_bird.make(bird_vertex, bird_fragment) || !m_fly.make(bird_vertex, fly_fragment) || !m_mirror.make(quad_vertex, mirror_fragment) || !m_world.make(quad_vertex, world_fragment) ||
             !m_screen.make(quad_vertex, screen_fragment) || !m_star.make(star_vertex, light_fragment) || !m_sheet.make(petal_vertex, petal_fragment) ||
             !m_solid.make(solid_vertex, solid_fragment) || !m_leafy.make(leaf_vertex, leaf_fragment) || !m_fish.make(fish_vertex, fish_fragment) ||
             !m_light.make(light_vertex, light_fragment) || !m_side.make(quad_vertex, side_fragment) ) {
@@ -1514,8 +1864,38 @@ class Greeting : public RenderListener {
         m_intro = m_options.begin_at_pond || !m_options.shot.empty() ? 1000 : 0;
         heart();
         m_sheet_mesh = sheet(10, 18);
+        m_sheet_small = sheet(5, 9);
+        m_streak = mesh({{-0.0022f, 0, 0, 0}, {0.0022f, 0, 0, 0}, {-0.0012f, 0.15f, 0, 0}, {-0.0012f, 0.15f, 0, 0}, {0.0022f, 0, 0, 0}, {0.0012f, 0.15f, 0, 0}});
         crane();
+        dragonfly();
+        reeds();
         m_umbrella = filled(umbrella());
+        // A temple: its roofs sweep up at their ends.
+        {
+            std::vector<Contour> all;
+            const auto roof = [&all](float y, float w, float h) {
+                all.push_back({{-w, y + 0.10f * w, true}, {-0.72f * w, y - 0.02f, false}, {-0.50f * w, y - 0.02f, true}, {0.50f * w, y - 0.02f, true}, {0.72f * w, y - 0.02f, false}, {w, y + 0.10f * w, true},
+                               {0.55f * w, y + 0.12f * h, false}, {0.34f * w, y + h, true}, {-0.34f * w, y + h, true}, {-0.55f * w, y + 0.12f * h, false}});
+            };
+            const auto wall = [&all](float y, float w, float h) { all.push_back({{-w, y, true}, {w, y, true}, {w, y + h, true}, {-w, y + h, true}}); };
+            wall(-0.05f, 1.05f, 0.09f); wall(0.05f, 0.62f, 0.40f); roof(0.47f, 1.0f, 0.24f); wall(0.72f, 0.40f, 0.26f); roof(1.0f, 0.70f, 0.20f); wall(1.21f, 0.25f, 0.20f); roof(1.43f, 0.48f, 0.26f); wall(1.69f, 0.025f, 0.22f);
+            m_temple = filled(all);
+        }
+        // A robe with a torn hem, a leg or an arm, his cap, and his fan
+        m_robe = filled({{{-0.17f, 0.02f, true}, {-0.12f, 0.07f, true}, {-0.07f, 0.0f, true}, {-0.01f, 0.06f, true}, {0.06f, -0.01f, true}, {0.11f, 0.05f, true}, {0.18f, 0.01f, true},
+                           {0.17f, 0.42f, false}, {0.10f, 0.62f, true}, {0.05f, 0.70f, false}, {-0.03f, 0.69f, true}, {-0.12f, 0.67f, false}, {-0.14f, 0.55f, true}, {-0.13f, 0.30f, false}}});
+        m_leg = filled({{{-0.13f, 0, true}, {-0.11f, -1, true}, {-0.42f, -1.02f, true}, {-0.40f, -1.12f, true}, {0.12f, -1.12f, true}, {0.15f, 0, true}}});
+        m_hat = filled({{{-0.95f, 0, true}, {0.95f, 0, true}, {1.05f, 0.75f, false}, {0.62f, 1.05f, true}, {0.25f, 1.30f, false}, {-0.10f, 0.98f, true}, {-1.05f, 0.95f, false}}});
+        m_fan = filled({{{-0.09f, -0.75f, true}, {0.09f, -0.75f, true}, {0.10f, 0, true}, {0.95f, 0.10f, false}, {0.86f, 0.62f, true}, {0.62f, 0.55f, true}, {0.52f, 1.02f, true}, {0.16f, 1.22f, false},
+                          {-0.20f, 1.08f, true}, {-0.26f, 0.80f, true}, {-0.48f, 0.98f, true}, {-0.95f, 0.75f, false}, {-0.88f, 0.38f, true}, {-0.80f, 0.05f, false}, {-0.10f, 0, true}}});
+        const auto pieces = [](Pieces& to, const char* from, float one, float x, float y) { to.points = logo(from, one, x, y); to.whole = mesh(to.points); };
+        pieces(m_jogamp[0], logos::jogamp_dark, 1000, 3915, 793);
+        pieces(m_jogamp[1], logos::jogamp_light, 1000, 3915, 793);
+        pieces(m_jausoft[0], logos::jausoft_bar, 9440, 4720, 4720);
+        pieces(m_jausoft[1], logos::jausoft_letters, 9440, 4720, 4720);
+        pieces(m_jausoft[2], logos::jausoft_hand, 9440, 4720, 4720);
+        m_card = filled({fine(rounded(1.16f, 1.10f, 0.10f, false), 4)});
+        glGenBuffers(1, &m_moving);
         if( m_options.detail ) {
             m_detail = m_options.detail;
         }
@@ -1531,6 +1911,7 @@ class Greeting : public RenderListener {
                 m_page = std::min(m_options.page, pages - 1);
                 if( m_options.knob >= 0 ) {
                     m_knob[m_page] = m_options.knob;
+                    m_scroll = m_options.knob;
                 }
                 m_toggle[m_page] = m_options.toggle;
             }
@@ -1540,7 +1921,11 @@ class Greeting : public RenderListener {
             }
             const float begin = m_options.intro >= 0 ? 0 : std::max(0.0f, m_options.time - 12);
             m_time = m_story = begin;
-            for(int i = 0; i < 32 * 60 && m_time < m_options.time; ++i) {
+            if( m_options.tunnel >= 0 ) {
+                fly();
+                m_options.time = begin + m_options.tunnel;
+            }
+            for(int i = 0; i < 46 * 60 && m_time < m_options.time; ++i) {
                 update(1.0f / 60);
                 if( m_compiler.busy() ) {
                     SDL_Delay(5);
@@ -1561,6 +1946,11 @@ class Greeting : public RenderListener {
 
     void display(const WindowSRef& win, const jau::fraction_timespec& when) override {
         const float now = float(when.to_double());
+        if( !m_measured && !m_options.detail && m_options.shot.empty() ) {
+            m_measured = true;
+            measure();
+            m_now = float(gamp::getElapsedMonotonicTime().to_double());
+        }
         if( m_options.shot.empty() ) {
             // Whatever the pause was, nothing jumps.
             update(std::clamp(now - m_now, 0.0f, 0.1f));
@@ -1592,10 +1982,31 @@ class Greeting : public RenderListener {
             return;
         }
         m_page = (m_page + by + pages) % pages;
-        m_page_time = 0;
+        m_page_time = m_scroll = 0;
+    }
+    /** Goes to another year of the history. False if there is none, or this is not the history. */
+    bool years(int by) {
+        if( !m_touring || history != m_page ) {
+            return false;
+        }
+        const int to = int(std::lround(m_knob[history])) + by;
+        if( to < 0 || to >= moment_count ) {
+            return false;
+        }
+        m_knob[history] = float(to);
+        return true;
+    }
+    static float moment_place(int i) { return -1.42f + 2.84f * float(i) / float(moment_count - 1); }
+    float wave_at(float x) const { return -0.45f + 0.05f * std::sin(x * 1.9f + m_time * 0.25f); }
+    /** The year that is there, or -1 */
+    int year_at(float x, float y) const {
+        const int i = std::clamp(int(std::lround((x + 1.42f) / 2.84f * float(moment_count - 1))), 0, moment_count - 1);
+        return m_touring && history == m_page && std::abs(x - moment_place(i)) < 0.10f && y < wave_at(x) + 0.10f && y > wave_at(x) - 0.17f ? i : -1;
     }
     void change(float by) {
-        if( m_touring ) {
+        if( m_touring && thanks == m_page ) {
+            m_scroll = std::max(0.0f, m_scroll - 0.35f * by);
+        } else if( m_touring ) {
             // The history is read downwards.
             const float d = history == m_page || stack == m_page ? -by : by;
             m_knob[m_page] = std::clamp(m_knob[m_page] + d, page_texts[m_page].first, last(m_page));
@@ -1785,7 +2196,7 @@ class Greeting : public RenderListener {
         glGenBuffers(1, &m_live);
 
         std::vector<float> stars;
-        for(int i = 0; i < 1100; ++i) {
+        for(int i = 0; i < 4000; ++i) {
             const float a = (any() * 2 - 1) * 1.5f, e = 0.10f + 1.25f * any();
             stars.insert(stars.end(), {std::sin(a) * std::cos(e), std::sin(e), -std::cos(a) * std::cos(e), any()});
         }
@@ -1876,17 +2287,121 @@ class Greeting : public RenderListener {
         }
     }
     void canvases() {
-        const int by = 5 - m_detail;  // 1 to 4
-        canvas(m_scene, m_width / by, m_height / by, false);
-        canvas(m_below, m_width / (by + 1), m_height / (by + 1), true);
+        for(;;) {
+            const Detail& d = details[m_detail - 1];
+            while( glGetError() != GL_NO_ERROR ) { }
+            canvas(m_scene, int(float(m_width) * d.scene), int(float(m_height) * d.scene), false);
+            canvas(m_below, int(float(m_width) * d.mirror), int(float(m_height) * d.mirror), true);
+            const bool whole = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE && glGetError() == GL_NO_ERROR;
+            for(Mesh* m : {&m_sheet_mesh, &m_sheet_small}) { glDeleteBuffers(1, &m->buffer); }
+            m_sheet_mesh = sheet(d.across, d.along);
+            m_sheet_small = sheet(d.small_across, d.small_along);
+            if( ( whole && glGetError() == GL_NO_ERROR ) || m_detail == 1 ) {
+                break;
+            }
+            --m_detail;  // the graphics have no memory for it
+        }
         glBindFramebuffer(GL_FRAMEBUFFER, GLuint(m_screen_fbo));
     }
+    /** What there is of all, from modest hardware to powerful */
+    struct Detail { float scene, mirror; int across, along, small_across, small_along, stars, flowers, flies, koi; float rays; };
+    static constexpr Detail details[6] = {
+        {0.25f, 0.20f, 4, 8, 2, 4, 250, 1, 1, 2, 0}, {0.34f, 0.25f, 8, 15, 3, 5, 500, 3, 2, 3, 0.6f}, {0.50f, 0.34f, 10, 18, 5, 9, 1100, 6, 3, 4, 1},
+        {0.70f, 0.50f, 12, 22, 7, 12, 1800, 9, 4, 5, 1}, {1.0f, 0.70f, 16, 30, 9, 16, 3000, 16, 6, 7, 1}, {1.0f, 1.0f, 22, 40, 12, 22, 4000, 26, 8, 9, 1},
+    };
+    const Detail& detail() const { return details[m_detail - 1]; }
+
+    /** The free memory in MB of the computer, and of its graphics where that is told. -1 if not known */
+    static long free_memory() {
+        long kb = -1;
+#if defined(__linux__)
+        std::ifstream in("/proc/meminfo");
+        for(std::string word; in >> word; ) {
+            if( word == "MemAvailable:" ) {
+                in >> kb;
+                break;
+            }
+        }
+#endif
+        const char* const all = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));  // NOLINT
+        GLint graphics[4] = {-1, -1, -1, -1};
+        if( all && strstr(all, "GL_NVX_gpu_memory_info") ) {
+            glGetIntegerv(0x9049, graphics);
+        } else if( all && strstr(all, "GL_ATI_meminfo") ) {
+            glGetIntegerv(0x87FC, graphics);
+        }
+        if( graphics[0] > 0 && ( kb < 0 || graphics[0] < kb ) ) {
+            kb = graphics[0];
+        }
+        return kb < 0 ? -1 : kb / 1024;
+    }
+    /** The most detail that memory allows */
+    static int memory_allows() {
+        const long free_mb = free_memory(), all_mb = SDL_GetSystemRAM();
+        int most = all_mb > 0 && all_mb < 700 ? 2 : all_mb > 0 && all_mb < 1500 ? 3 : 6;
+        if( free_mb >= 0 ) {
+            most = std::min(most, free_mb < 100 ? 1 : free_mb < 220 ? 2 : free_mb < 450 ? 3 : free_mb < 900 ? 4 : 6);
+        }
+        return most;
+    }
+
+    /** While it is still dark: how long the fullest picture takes, with more and with less in it. */
+    void measure() {
+        const float story = m_story, intro_ = m_intro, time_ = m_time;
+        m_story = 101.0f * 2 + 20;  // rain, reeds and all flowers
+        m_intro = 1000;
+        const int most = memory_allows();
+        const auto takes = [&](int d) {
+            m_detail = d;
+            canvases();
+            unsigned char pixel[4];
+            double best = 1e9;
+            for(int i = 0; i < 4; ++i) {
+                const auto begin = std::chrono::steady_clock::now();
+                m_time += 0.02f;
+                draw();
+                // Only then has it been drawn.
+                glReadPixels(0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                if( i > 0 ) {
+                    best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count());
+                }
+            }
+            return best;
+        };
+        int d = std::min(3, most);
+        double ms = takes(d);
+        // Two thirds of a sixtieth of a second, for the rest of the computer wants to live as well.
+        while( ms < 5.5 && d < most ) {
+            const double more = takes(d + 1);
+            if( more > 11 ) {
+                break;
+            }
+            ++d, ms = more;
+        }
+        while( ms > 14 && d > 1 ) { ms = takes(--d); }
+        m_detail = d;
+        canvases();
+        printf("detail %d of 6: %.1f ms a picture, %ld MB free, %s\n", d, ms, free_memory(), m_renderer.c_str());
+        fflush(stdout);
+        m_story = story, m_intro = intro_, m_time = time_;
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    }
+
     /** Less detail if the pictures come slowly for some time. It does not come back, for that would be seen. */
     void pace(float took) {
-        if( m_options.detail || took > 0.5f || m_time < 2 ) {
+        // One that is hidden behind others gets its turn only once a second.
+        if( m_options.detail || took > 0.4f || m_time < 2 ) {
             return;
         }
-        m_slow = std::max(0.0f, m_slow + ( took > 0.030f ? took : -took ));
+        m_look_at_memory += took;
+        if( m_look_at_memory > 5 ) {
+            m_look_at_memory = 0;
+            if( memory_allows() < m_detail && m_detail > 1 ) {
+                --m_detail;
+                canvases();
+            }
+        }
+        m_slow = std::max(0.0f, m_slow + ( took > 0.026f ? took : -took ));
         if( m_slow > 2 && m_detail > 1 ) {
             --m_detail;
             m_slow = 0;
@@ -1916,6 +2431,37 @@ class Greeting : public RenderListener {
         }
         return 0;
     }
+    /** Of the history, 0 to 1 */
+    float years_gone() const { return thanks == m_page ? 1 : m_shown[history] / float(moment_count - 1); }
+
+    /** How much there is of what the story's cycle of that number brings, 0 to 1. The first is 0. */
+    float level(int cycle) const {
+        static const float all = [] { float sum = 0; for(const Verse& v : verses) { sum += v.seconds; } return sum; }();
+        // In the history it comes with the years.
+        const float then = smooth(0.12f + 0.20f * float(cycle), 0.30f + 0.20f * float(cycle), years_gone());
+        return mix(smooth(float(cycle) - 0.10f, float(cycle) + 0.12f, m_story / all), then, m_past);
+    }
+    /** Whether this is one of the times for visions */
+    bool visionary() const {
+        float all = 0;
+        for(const Verse& v : verses) { all += v.seconds; }
+        return int(m_story / all) % 2 == 1;
+    }
+    float raining() const {
+        const float b = verse_at(m_story);
+        return level(2) * smooth(1.1f, 1.6f, b) * (1 - smooth(2.7f, 3.4f, b)) * (1 - m_tour);
+    }
+
+    static constexpr float tunnel_seconds = 17;
+    void fly() {
+        if( m_tunnel > tunnel_seconds ) {
+            m_tunnel = 0;
+            m_zoom = 0;
+        }
+    }
+    /** How much of the picture is the tunnel */
+    float tunnelling() const { return smooth(0, 1.3f, m_tunnel) * (1 - smooth(tunnel_seconds - 2.2f, tunnel_seconds, m_tunnel)) * (1 - m_tour); }
+
     /** A drop, whose wave shows what is behind all this. */
     void let_fall() {
         m_drop = -0.9f;
@@ -1923,6 +2469,51 @@ class Greeting : public RenderListener {
         m_drop_x = 0.95f * std::sin(m_time * 1.7f);
         m_drop_z = 1.55f + 0.35f * std::cos(m_time);
     }
+    //
+    // gamp's web page
+    //
+
+    struct Link { float x, y, size, seen; const char* to; float align; };
+    Link link() const {
+        const auto shown = [this](float from, float until) { return smooth(from, from + 1, m_intro) * (1 - smooth(until, until + 0.8f, m_intro)) * (1 - m_tour); };
+        if( m_tour > 0.9f ) {
+            const Moment& m = moments[std::clamp(int(std::lround(m_shown[history])), 0, moment_count - 1)];
+            const bool there = history == m_page && m.link;
+            return {-1.5f, -0.19f, 0.050f, there ? smooth(0.2f, 0.8f, m_page_time) * std::max(0.0f, 1 - 2 * std::abs(m_shown[history] - std::round(m_shown[history]))) : 0, m.link ? m.link : web_page, 0};
+        }
+        if( m_intro < intro_jogamp + 0.8f ) { return {0, -0.70f, 0.052f, shown(13.6f, intro_jogamp), web_page, 0.5f}; }
+        if( m_intro < intro_curves + 0.4f ) { return {0, -0.75f, 0.058f, shown(intro_jogamp + 2, intro_curves - 0.4f), "https://jogamp.org/", 0.5f}; }
+        if( m_intro < intro_leaves ) { return {0, -0.70f, 0.046f, shown(intro_curves + 2.2f, intro_from - 0.4f), paper, 0.5f}; }
+        return {1.5f, 0.90f, 0.046f, smooth(0, 1, m_hint) * smooth(intro_leaves + 0.5f, intro_leaves + 2, m_intro) * (1 - m_tour), web_page, 1};
+    }
+    bool on_link(float x, float y) {
+        const Link l = link();
+        const float width = text(l.to, false).width * l.size, left = l.x - l.align * width, room = 0.03f;
+        return browsing() && l.seen > 0.3f && x > left - room && x < left + width + room && y > l.y - room && y < l.y + l.size + room;
+    }
+    void draw_link() {
+        Link l = link();
+        l.seen *= 1 - tunnelling();
+        write(l.to, l.x, l.y, l.size, l.align, m_on_link && m_near < 0 && !m_thanked ? white : teal, 0.95f * l.seen);
+        if( m_on_link && m_near < 0 && !m_thanked ) {
+            const float width = text(l.to, false).width * l.size;
+            for(int i = 0; i <= 100; ++i) { draw(m_disc, l.x - l.align * width + width * float(i) / 100, l.y - 0.014f, 0.0022f, 0, white, l.seen); }
+        }
+    }
+    /** On a console there is no browser: there it is an address to read. */
+    static bool browsing() { return strcmp(SDL_GetCurrentVideoDriver(), "KMSDRM") != 0; }
+    void open_page(const char* page_) {
+        if( browsing() ) {
+            // The browser would be behind it.
+            if( SDL_Window* const w = SDL_GetWindowFromID(1); w && ( SDL_GetWindowFlags(w) & SDL_WINDOW_FULLSCREEN ) ) {
+                SDL_SetWindowFullscreen(w, 0);
+            }
+            if( SDL_OpenURL(page_) != 0 ) {
+                fprintf(stderr, "%s: %s\n", page_, SDL_GetError());
+            }
+        }
+    }
+
     static float unfolds(int letter_) { return 6.0f + 1.45f * float(letter_); }
     /** How much the intro is there: the lights are its letters, and one looks above the water. */
     float introduced() const { return smooth(2.2f, 4.9f, m_intro) * (1 - smooth(intro_leaves - 0.6f, intro_leaves + 1.6f, m_intro)); }
@@ -1937,6 +2528,7 @@ class Greeting : public RenderListener {
         }
         if( at(3.16f) || at(9.28f) ) { let_fall(); }
         if( at(4.02f) || at(7.45f) ) { m_cranes = 0; }
+        if( at(5.68f) ) { fly(); }
         if( at(7.90f) || at(4.75f) ) { m_wind = 0; }
         // The water feels it when the flower opens.
         for(int i = 0; i < verse_count; ++i) {
@@ -1955,7 +2547,11 @@ class Greeting : public RenderListener {
             m_hint = std::max(0.0f, m_hint - dt);
         }
         m_tour += std::clamp(( m_touring ? 1.0f : 0.0f ) - m_tour, -dt / 1.5f, dt / 1.5f);
-        if( !m_touring && !introducing ) {
+        m_tunnel += dt;
+        const bool flying = m_tunnel < tunnel_seconds - 1.5f;
+        // Slowly in, then fast, and slower and slower until one edge is all there is
+        m_zoom += dt * ( 0.35f + 3.3f * smooth(0.8f, 3.6f, m_tunnel) * (1 - 0.93f * smooth(5.0f, tunnel_seconds - 2.5f, m_tunnel)) );
+        if( !m_touring && !introducing && !flying ) {
             m_story += dt;
         }
         for(int i = 0; i < pages; ++i) {
@@ -1964,7 +2560,7 @@ class Greeting : public RenderListener {
         for(Ripple& r : m_ripples) { r.age += dt; }
         std::erase_if(m_ripples, [](const Ripple& r) { return r.age > 7; });
         const float b = verse_at(m_story);
-        if( !m_touring && !introducing ) {
+        if( !m_touring && !introducing && !flying ) {
             events(verse_at(std::max(0.0f, m_story - dt)), b);
         }
         for(float* age : {&m_drop, &m_comet, &m_cranes, &m_wind}) { *age += dt; }
@@ -1972,13 +2568,19 @@ class Greeting : public RenderListener {
             m_ripples.push_back({m_drop_x, m_drop_z, 0, 1.4f});
             ++m_music.drops;
         }
-        m_in = mix(breath(b), breath(m_time / breath_seconds), smooth(0.3f, 0.7f, m_tour));
+        // It stays open while one looks inside.
+        const float inside = visionary() ? smooth(4.05f, 4.35f, b) * (1 - smooth(4.9f, 5.12f, b)) : 0;
+        m_in = mix(std::max(breath(b), inside), breath(m_time / breath_seconds), smooth(0.3f, 0.7f, m_tour));
         // A dance that begins fast, and slows down until 2027 stands still. They part in the tenth breath.
         m_dance += std::clamp(( m_touring ? 0 : m_intro < intro_seconds ? smooth(0.2f, 1.2f, m_intro) * (1 - smooth(3.2f, 5, m_intro)) : smooth(5.70f, 6.05f, b) * (1 - smooth(6.70f, 7.0f, b)) ) - m_dance, -dt, dt);
         m_whirl += dt * mix(0.35f, 2.9f, std::max(smooth(5.6f, 6.05f, b) * (1 - smooth(6.10f, 6.75f, b)), 1 - smooth(1, 4.5f, m_intro)));
         const float goal = smooth(6.42f, 6.97f, b) * (1 - smooth(9.30f, 9.95f, b));
         const float shown = m_tour > 0.5f ? together == m_page ? m_shown[together] / page_texts[together].last : 0 : goal;
         m_gather += std::clamp(shown - m_gather, -dt / 2, dt / 2);
+        if( m_touring && thanks == m_page ) {
+            m_scroll += dt * 0.105f;
+        }
+        m_past += std::clamp(( m_touring && ( history == m_page || thanks == m_page ) ? 1.0f : 0.0f ) - m_past, -dt / 1.2f, dt / 1.2f);
         m_beside += std::clamp(( m_tour > 0 ? 1.0f : 0.0f ) - m_beside, -dt / 2, dt / 2);
         if( !m_handled ) {
             m_handles[1][0] = 0.62f + 0.35f * std::sin(m_time * 0.4f);
@@ -1987,12 +2589,18 @@ class Greeting : public RenderListener {
         m_music.verse = b;
         if( introducing ) {
             // It rises to the letters, and rests at the name of who made it.
-            m_music.verse = m_intro < 2.4f ? 6.1f : m_intro < 4.9f ? 6.6f : m_intro < 8.4f ? 7.1f : m_intro < 11.9f ? 7.6f : m_intro < 14.8f ? 8.1f : m_intro < 18 ? 8.6f : m_intro < 21.5f ? 9.1f : 8.6f;
+            m_music.verse = m_intro < 2.4f ? 6.1f : m_intro < 4.9f ? 6.6f : m_intro < 8.4f ? 7.1f : m_intro < 11.9f ? 7.6f : m_intro < 14.8f ? 8.1f : m_intro < intro_jogamp ? 8.6f : m_intro < 20.4f ? 4.1f : m_intro < intro_curves ? 4.6f : m_intro < 26.2f ? 7.1f : m_intro < intro_from ? 8.1f : m_intro < 33 ? 9.1f : 8.6f;
             for(; m_unfolded < 4 && m_intro > unfolds(m_unfolded); ++m_unfolded) { ++m_music.touches; }
         }
-        m_music.breath = m_in;
+        m_music.breath = std::max(m_in, 0.8f * tunnelling());
+        m_music.rain = raining();
+        m_music.crickets = level(1) * (1 - smooth(0.1f, 0.6f, m_gather)) * (1 - raining());
         // A dance and a shooting star wake one up.
         m_music.awake = m_touring ? 0 : introducing ? smooth(0, 1, m_intro) * (1 - smooth(3.2f, 5.5f, m_intro)) : std::max(smooth(5.55f, 6.0f, b) * (1 - smooth(6.25f, 6.85f, b)), 0.3f * smooth(0, 0.4f, m_comet) * (1 - smooth(0.6f, 3, m_comet)));
+        if( flying && !m_touring ) {
+            m_music.awake = smooth(0.5f, 3, m_tunnel) * (1 - smooth(6, 13, m_tunnel));
+            m_music.verse = m_tunnel < 3 ? 5.6f : m_tunnel < 6.5f ? 6.1f : m_tunnel < 10 ? 6.6f : 8.6f;
+        }
         m_music.bare = smooth(0, 0.35f, m_drop) * (1 - smooth(3.0f, 4.6f, m_drop));
         m_music.beats_a_minute = mix(76, 50, smooth(0, 9.5f, b));
         if( m_touring && compiler == m_page ) {
@@ -2076,6 +2684,46 @@ class Greeting : public RenderListener {
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Point), nullptr);
         glDrawArrays(mode, 0, m.count);
     }
+    /** Puts it together: its triangles come flying, each from somewhere, and at 1 all are in their places. */
+    void assemble(const Pieces& p, float x, float y, float size, Color c, float alpha, float k) {
+        if( k >= 1 || alpha <= 0.002f || k <= 0 ) {
+            draw(p.whole, x, y, size, 0, c, k > 0 ? alpha : 0);
+            return;
+        }
+        static std::vector<Point> moved;
+        moved = p.points;
+        for(size_t i = 0; i + 2 < moved.size(); i += 3) {
+            const float n = float(i / 3), own = std::fmod(n * 0.61803f, 1.0f), other = std::fmod(n * 0.75488f + 0.2f, 1.0f);
+            const float there = smooth(own * 0.62f, own * 0.62f + 0.38f, k), away = 1 - there, turn = away * (other - 0.5f) * 9;
+            Point* const t = &moved[i];
+            const float mx = (t[0].x + t[1].x + t[2].x) / 3, my = (t[0].y + t[1].y + t[2].y) / 3, a = 2 * pi * other + away * 2.2f, far = away * (0.7f + 1.6f * own) / size * 0.55f;
+            // Small ones are seen as well, on their way.
+            const float cs = std::cos(turn) * (1 + 1.2f * away * there * 4), sn = std::sin(turn) * (1 + 1.2f * away * there * 4);
+            for(int q = 0; q < 3; ++q) {
+                const float dx = t[q].x - mx, dy = t[q].y - my;
+                t[q].x = mx + dx * cs - dy * sn + far * std::cos(a);
+                t[q].y = my + dx * sn + dy * cs + far * std::sin(a);
+            }
+        }
+        glBindBuffer(GL_ARRAY_BUFFER, m_moving);
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(moved.size() * sizeof(Point)), moved.data(), GL_STREAM_DRAW);
+        Mesh m;
+        m.buffer = m_moving;
+        m.count = GLsizei(moved.size());
+        draw(m, x, y, size, 0, c, alpha * smooth(0, 0.25f, k));
+    }
+    void jogamp(float x, float y, float size, float alpha, float k) {
+        assemble(m_jogamp[0], x, y, size, {0.90f, 0.94f, 1}, alpha, k);
+        assemble(m_jogamp[1], x, y, size, {1, 0.36f, 0.50f}, alpha, k);
+    }
+    /** Dark on a light card, as it is made for that */
+    void jausoft(float x, float y, float size, float alpha, float k) {
+        draw(m_card, x - 0.58f * size, y - 0.55f * size, size, 0, {0.95f, 0.96f, 1}, alpha * smooth(0, 0.6f, k) * 0.94f);
+        assemble(m_jausoft[0], x, y, size, {0.624f, 0.643f, 0.788f}, alpha, k);
+        assemble(m_jausoft[1], x, y, size, {0.004f, 0.004f, 0.30f}, alpha, k);
+        assemble(m_jausoft[2], x, y, size, {0.02f, 0.02f, 0.05f}, alpha, k);
+    }
+
     /** At its left end, or by align at its middle (0.5) or right end (1). */
     void write(const std::string& s, float x, float y, float size, float align, Color c, float alpha, bool wide = false) {
         if( alpha > 0.002f && !s.empty() ) {
@@ -2103,10 +2751,15 @@ class Greeting : public RenderListener {
                                         - 0.22f * during(7.5f, 8.8f, 9.1f, 9.95f));
         const float close = 4.6f - 1.0f * during(1.6f, 2.9f, 3.6f, 4.8f) - 0.7f * during(5.6f, 6.1f, 6.2f, 6.8f) + 0.10f * std::cos(m_time * 0.06f);
         const float high = 1.45f - 0.62f * during(3.9f, 4.8f, 5.2f, 6.2f) + 0.55f * during(2.6f, 3.2f, 3.6f, 4.4f) + 0.04f * m_in;
+        // Looking within: over the open flower, and down to its heart
+        const float within = visionary() ? during(4.02f, 4.40f, 4.85f, 5.5f) * (1 - up) : 0;
+        const float down = mix(1, 0.36f, within);
         m_eye[0] = close * std::sin(about);
         m_eye[1] = high;
         m_eye[2] = close * std::cos(about);
-        const float turn = -about, pitch = mix(std::atan2(0.86f + 0.10f * m_gather - high, close) + 0.47f * smooth(1.4f, 4.6f, m_intro) * (1 - smooth(intro_leaves - 0.5f, intro_seconds + 1.5f, m_intro)), 0.62f, up);
+        for(const int i : {0, 2}) { m_eye[i] *= down; }
+        m_eye[1] = mix(m_eye[1], 1.55f, within);
+        const float turn = -about, pitch = mix(mix(std::atan2(0.86f + 0.10f * m_gather - high, close), -0.70f, within) + 0.47f * smooth(1.4f, 4.6f, m_intro) * (1 - smooth(intro_leaves - 0.5f, intro_seconds + 1.5f, m_intro)), mix(0.62f, 0.15f, smooth(0, 1, m_past)), up);
         const float ahead[3] = {std::sin(turn) * std::cos(pitch), std::sin(pitch), -std::cos(turn) * std::cos(pitch)};
         const float right[3] = {std::cos(turn), 0, std::sin(turn)};
         const float above[3] = {-std::sin(turn) * std::sin(pitch), std::cos(pitch), std::cos(turn) * std::sin(pitch)};
@@ -2141,7 +2794,13 @@ class Greeting : public RenderListener {
         p.set("pixels", m_unit);
         // Its wave, and three seconds behind it the picture closes again.
         const float drop = std::max(0.0f, m_drop);
-        p.set("wave", m_drop_x, m_drop_z, drop < 25 ? drop * 1.35f : 0, drop < 25 ? std::max(0.0f, drop - 3.2f) * 1.35f : 0);
+        if( m_past > 0.5f ) {
+            // At first all was made of lines. What is real spreads from the middle.
+            const float real = smooth(0.10f, 0.42f, years_gone());
+            p.set("wave", 0, 0, real < 1 ? 100 : 0, real < 1 ? 32 * real : 0);
+        } else {
+            p.set("wave", m_drop_x, m_drop_z, drop < 25 ? drop * 1.35f : 0, drop < 25 ? std::max(0.0f, drop - 3.2f) * 1.35f : 0);
+        }
         // A shooting star is fast, and its trace takes its time.
         const float way = 1 - std::pow(1 - std::min(1.0f, m_comet / 1.1f), 3.0f), end = smooth(0.35f, 2.6f, m_comet);
         const float side = m_comets % 2 ? 1.0f : -1.0f;
@@ -2149,6 +2808,10 @@ class Greeting : public RenderListener {
             const float x = side * mix(-0.52f, 0.36f, k) - 0.05f, y = mix(0.27f, 0.105f, k) + 0.02f * std::sin(k * pi), n = 1 / std::sqrt(x * x + y * y + 1);
             glUniform3f(p[name], x * n, y * n, -n);
         };
+        p.set("mist", 0.75f * level(1) * (1 - 0.6f * m_tour));
+        p.set("clouds", level(2));
+        p.set("rain", raining());
+        p.set("dew", std::min(1.0f, 0.4f * level(1) + 0.6f * level(3)));
         point("comet", way);
         point("tail", way * end);
         // The ribbon is brightest at two places, and then all are in 2027.
@@ -2161,7 +2824,7 @@ class Greeting : public RenderListener {
     }
 
     void draw() {
-        const float in = m_in, dawn = 0.95f * smooth(0.1f, 1, m_gather) * (1 - 0.75f * m_tour), world = 1 - smooth(0.75f, 1, m_tour);
+        const float in = m_in, dawn = mix(0.95f * smooth(0.1f, 1, m_gather) * (1 - 0.75f * m_tour), 0.92f * smooth(0.52f, 1, years_gone()), m_past), world = tunnelling() >= 1 ? 0 : std::max(1 - smooth(0.75f, 1, m_tour), m_past);
         look();
         glEnableVertexAttribArray(0);
         glDisable(GL_BLEND);
@@ -2204,6 +2867,13 @@ class Greeting : public RenderListener {
         glViewport(0, 0, m_width, m_height);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
         use(m_screen);
+        {
+            // From the sun, or from the moon
+            float x = 0, y = 0;
+            const bool day = dawn > 0.35f, before = day ? seen_at(m_eye[0] - 4.5f, m_eye[1] + 4.05f, m_eye[2] - 89.8f, x, y) : seen_at(m_eye[0] + 31.5f, m_eye[1] + 18, m_eye[2] - 82.4f, x, y);
+            const float rays = detail().rays * (0.30f + 0.25f * level(1) + 0.55f * level(3)) * std::abs(dawn - 0.35f) * (1 - m_tour) * ( day ? 0.55f : 1.0f );
+            glUniform3f(m_screen["source"], x * m_unit / float(m_width) + 0.5f, y * m_unit / float(m_height) + 0.5f, before ? rays : 0);
+        }
         m_screen.set("slip", m_drop > 0 ? smooth(0, 0.08f, m_drop) * (1 - smooth(0.12f, 0.75f, m_drop)) : 0);
         glBindTexture(GL_TEXTURE_2D, m_scene.texture);
         square();
@@ -2217,15 +2887,29 @@ class Greeting : public RenderListener {
             flowers(in, dawn, 1, 1);
             petals(in, dawn);
             glEnable(GL_BLEND);
+            glEnable(GL_DEPTH_TEST);
+            glDepthMask(GL_FALSE);
+            dragonflies(in, dawn);
+            glDepthMask(GL_TRUE);
+            glDisable(GL_DEPTH_TEST);
         }
         const bool formula = compiler == m_page && m_flow && m_tour > 0;
-        draw_lights(in, dawn, formula ? smooth(0.3f, 1.8f, m_page_time) * smooth(0.4f, 1, m_tour) : 0, 1, 1);
+        if( tunnelling() < 1 ) {
+            draw_lights(in, dawn, formula ? smooth(0.3f, 1.8f, m_page_time) * smooth(0.4f, 1, m_tour) : 0, 1, 1);
+        }
 
         use(m_curve);
-        const float calm = (1 - m_tour) * smooth(intro_leaves, intro_leaves + 1.5f, m_intro);
+        const float calm = (1 - m_tour) * smooth(intro_leaves, intro_leaves + 1.5f, m_intro) * (1 - tunnelling());
+        temple(dawn, calm);
+        tunnel();
+        rain_in_the_air();
+        // For what is written over it
+        draw(m_square, 0, 0, 9, 0, {0.01f, 0.015f, 0.05f}, 0.42f * m_past);
         intro();
+        draw_link();
         if( calm > 0 ) {
             greeting(calm);
+            monk(dawn, calm);
             hints(dawn, calm);
         }
         drop();
@@ -2235,11 +2919,12 @@ class Greeting : public RenderListener {
             frame(a);
         }
         const float hint = smooth(0, 2, m_hint) * calm * smooth(1, 4, m_time);
-        write("H   the story behind it        D   what it really is        M   music        F   whole display        I   intro", 0, -0.93f, 0.046f, 0.5f, white, 0.8f * hint);
+        write("H   history        D   what it really is        T   tunnel        M   music        F   whole display        G   greetings        I   intro", 0, -0.93f, 0.046f, 0.5f, white, 0.8f * hint);
     }
 
-    void sheets(Program& p) {
-        glBindBuffer(GL_ARRAY_BUFFER, m_sheet_mesh.buffer);
+    void sheets(Program& p) { sheets(p, m_sheet_mesh); }
+    static void sheets(const Program& p, const Mesh& m) {
+        glBindBuffer(GL_ARRAY_BUFFER, m.buffer);
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Point), nullptr);
         glUseProgram(p.id);
     }
@@ -2250,6 +2935,30 @@ class Greeting : public RenderListener {
         flower_at(0, 0, 1, 0, in, dawn, mirror, alpha, false);
         flower_at(-2.55f, -2.6f, 0.62f, 1.3f, 0.10f + 0.12f * in, dawn, mirror, alpha, true);
         flower_at(3.05f, -4.0f, 0.70f, 2.7f, 0.30f + 0.25f * in, dawn, mirror, alpha, true);
+        // They come up out of the water, each in its time, and a cycle later they open.
+        static constexpr float more[][4] = {{-1.30f, -4.1f, 0.50f, 0.4f}, {1.45f, -5.6f, 0.62f, 1.9f}, {-4.1f, -5.0f, 0.66f, 3.3f}, {4.9f, -6.6f, 0.75f, 4.6f}, {-1.75f, 1.05f, 0.36f, 5.5f}, {2.05f, 0.95f, 0.30f, 2.2f}};
+        for(size_t i = 0; i < size_t(detail().flowers); ++i) {
+            // And if there is power for it, a lake of them, farther and farther out
+            const float n = float(i), away = 6.5f + 0.75f * n + 1.5f * std::fmod(n * 0.75488f, 1.0f);
+            const float far_one[4] = {( std::fmod(n * 0.61803f, 1.0f) * 2 - 1 ) * away * 0.62f, -away, 0.55f + 0.30f * std::fmod(n * 0.56984f, 1.0f), n * 1.7f};
+            const float* const f = i < std::size(more) ? more[i] : far_one;
+            const float k = std::clamp(level(1) * 2.2f - 0.20f * std::min(float(i), 5.0f), 0.0f, 1.0f);
+            if( k > 0 ) {
+                flower_at(f[0], f[1], f[2] * smooth(0, 1, k), f[3], 0.05f * in + level(2) * (0.35f + 0.60f * breath(verse_at(m_story) - 0.05f * float(i))), dawn, mirror, alpha, true);
+            }
+        }
+        if( const float k = level(2); k > 0 ) {
+            use(m_solid, in, dawn, mirror, alpha);
+            m_solid.set("place", 0, 0, 1, 0);
+            m_solid.set("grown", k);
+            m_solid.set("lamp_lit", 0);
+            glBindBuffer(GL_ARRAY_BUFFER, m_reeds);
+            glEnableVertexAttribArray(1);
+            glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
+            glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<const void*>(4 * sizeof(float)));  // NOLINT
+            glDrawArrays(GL_TRIANGLES, 0, m_reed_count);
+            glDisableVertexAttribArray(1);
+        }
         glDisable(GL_DEPTH_TEST);
     }
     void flower_at(float x, float z, float size, float turned, float in, float dawn, float mirror, float alpha, bool small) {
@@ -2260,7 +2969,8 @@ class Greeting : public RenderListener {
             {10, 1.02f, 0.300f, 36, 84, -52, -46}, {11, 1.06f, 0.285f, 52, 101, -52, -44},
         };
         use(m_sheet, in, dawn, mirror, alpha);
-        sheets(m_sheet);
+        const Mesh& petal_ = small ? m_sheet_small : m_sheet_mesh;
+        sheets(m_sheet, petal_);
         m_sheet.set("fall", 0, 0, 0, 0);
         int number = 0;
         for(int k = 0; k < 5; ++k) {
@@ -2274,8 +2984,8 @@ class Greeting : public RenderListener {
                 m_sheet.set("place", x, z, size, turned + 2 * pi * (float(i) + 0.5f * float(k % 2) + 0.22f * (other - 0.5f)) / float(r.count) + 0.35f * float(k));
                 m_sheet.set("shape", r.length * (0.95f + 0.10f * own), r.width * (0.94f + 0.12f * other), lean * degree, back * degree);
                 m_sheet.set("more", mix(0.62f, 0.36f, open), own, 0.055f + 0.012f * float(k), 0.13f - 0.012f * float(k));
-                glDrawArrays(GL_TRIANGLES, 0, m_sheet_mesh.count);
-                m_triangles += m_sheet_mesh.count / 3;
+                glDrawArrays(GL_TRIANGLES, 0, petal_.count);
+                m_triangles += petal_.count / 3;
             }
         }
         if( small ) {
@@ -2283,6 +2993,8 @@ class Greeting : public RenderListener {
         }
         use(m_solid, in, dawn, mirror, alpha);
         m_solid.set("place", x, z, size, 0);
+        m_solid.set("grown", 1);
+        m_solid.set("lamp_lit", 1);
         glBindBuffer(GL_ARRAY_BUFFER, m_heart);
         glEnableVertexAttribArray(1);
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
@@ -2358,6 +3070,166 @@ class Greeting : public RenderListener {
         }
     }
 
+    void dragonfly() {
+        std::vector<Point> points;
+        for(const float side : {-1.0f, 1.0f}) {
+            for(const float root : {0.16f, 0.02f}) {
+                const float back = root > 0.1f ? 0.16f : -0.20f;
+                const auto wing = [&](int i, bool hind) {
+                    const float w = float(i) / 9, chord = 0.085f * std::sqrt(std::max(0.0f, std::sin(pi * std::pow(w, 0.72f)))) + 0.006f;
+                    return Point{side * (0.02f + 0.68f * w), root + back * w + ( hind ? -chord : chord ), 0.02f + w, 0.02f};
+                };
+                for(int i = 0; i < 9; ++i) { for(const Point& p : {wing(i, false), wing(i + 1, false), wing(i, true), wing(i, true), wing(i + 1, false), wing(i + 1, true)}) { points.push_back(p); } }
+            }
+        }
+        const float body[][2] = {{0.34f, 0}, {0.32f, 0.045f}, {0.25f, 0.050f}, {0.21f, 0.022f}, {0.14f, 0.052f}, {-0.02f, 0.048f}, {-0.12f, 0.022f}, {-0.70f, 0.015f}, {-0.76f, 0.022f}, {-0.80f, 0}};
+        for(size_t i = 0; i + 1 < std::size(body); ++i) {
+            const float *p = body[i], *q = body[i + 1];
+            for(const Point& c : {Point{-p[1], p[0], 0, 0}, Point{p[1], p[0], 0, 0}, Point{-q[1], q[0], 0, 0}, Point{-q[1], q[0], 0, 0}, Point{p[1], p[0], 0, 0}, Point{q[1], q[0], 0, 0},
+                                 Point{0, p[0], 0, -p[1]}, Point{0, p[0], 0, p[1]}, Point{0, q[0], 0, -q[1]}, Point{0, q[0], 0, -q[1]}, Point{0, p[0], 0, p[1]}, Point{0, q[0], 0, q[1]}}) { points.push_back(c); }
+        }
+        m_dragonfly = mesh(points);
+    }
+    /** They stand in the air, and in an instant they are elsewhere. */
+    void dragonflies(float in, float dawn) {
+        const float there = level(1) * (1 - m_tour) * (1 - raining());
+        if( there <= 0 ) {
+            return;
+        }
+        use(m_fly, in, dawn, 1, there);
+        glBindBuffer(GL_ARRAY_BUFFER, m_dragonfly.buffer);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Point), nullptr);
+        for(int i = 0; i < detail().flies; ++i) {
+            const float beat = m_time / (3.1f + 0.7f * float(i)) + float(i) * 0.4f, k = std::floor(beat), go = smooth(0, 0.13f, beat - k);
+            const auto stay = [i](float n, int axis) {
+                const float u = std::fmod(( n + 7 * float(i) ) * ( axis == 0 ? 0.61803f : axis == 1 ? 0.75488f : 0.56984f ), 1.0f);
+                // Each fourth time it sits down on a petal.
+                if( int(n) % 4 == i ) { return axis == 0 ? 0.52f - 0.95f * float(i % 2) : axis == 1 ? 0.92f : 0.42f; }
+                return axis == 0 ? -1.7f + 3.4f * u : axis == 1 ? 0.65f + 0.85f * u : -0.9f + 2.2f * u;
+            };
+            float at[3], way[3];
+            for(int a = 0; a < 3; ++a) { at[a] = mix(stay(k, a), stay(k + 1, a), go), way[a] = stay(k + 1, a) - stay(k, a); }
+            const bool sits = int(k + 1) % 4 == i && go >= 1;
+            const float look_ = std::atan2(way[2], way[0]) + 0.3f * std::sin(m_time * 0.7f + float(i));
+            m_fly.set("place", at[0] + ( sits ? 0 : 0.02f * std::sin(m_time * 5.1f + float(i)) ), at[1] + ( sits ? 0 : 0.025f * std::sin(m_time * 3.7f + float(i) * 2) ), at[2], 0.21f);
+            m_fly.set("beat", sits ? 0.4f : m_time * 61, sits ? 0.10f : 0.34f, std::cos(look_), std::sin(look_));
+            glDrawArrays(GL_TRIANGLES, 0, m_dragonfly.count);
+        }
+    }
+
+    /** At both sides, near by */
+    void reeds() {
+        std::vector<float> data;
+        std::minstd_rand random(11);
+        const auto any = [&random] { return float(random() - 1) / float(std::minstd_rand::max()); };
+        for(int i = 0; i < 120; ++i) {
+            const float side = i % 2 ? 1.0f : -1.0f, away = any(), x = side * (1.62f + 0.20f * away + 1.5f * any()), z = 1.55f - 2.3f * away, high = 0.7f + 1.25f * any(), lean = side * 0.10f + 0.55f * (any() - 0.5f);
+            const bool cattail = i % 11 < 2;
+            const float thick = cattail ? 0.008f : 0.011f + 0.010f * any(), light = 0.30f + 0.55f * any(), yellow = 0.05f + 0.30f * any();
+            const auto at = [&](float t, float edge) {
+                const float w = cattail ? ( t > 0.80f && t < 0.97f ? 0.026f : 0.006f ) : thick * (1 - t * t);
+                const bool head = cattail && t > 0.80f && t < 0.97f;
+                data.insert(data.end(), {x + lean * high * t * t + edge * w, high * t * (1 - ( cattail ? 0 : 0.12f * std::abs(lean) * t )), z, 5.5f * t * t, head ? 0.32f : light * (0.35f + 0.65f * t), head ? 0.85f : yellow});
+            };
+            constexpr int parts = 14;
+            for(int k = 0; k < parts; ++k) {
+                const float a = float(k) / parts, b = float(k + 1) / parts;
+                at(a, -1); at(a, 1); at(b, -1); at(b, -1); at(a, 1); at(b, 1);
+            }
+        }
+        m_reed_count = GLsizei(data.size() / 6);
+        glGenBuffers(1, &m_reeds);
+        glBindBuffer(GL_ARRAY_BUFFER, m_reeds);
+        glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STATIC_DRAW);
+    }
+
+    /** Rain that falls, with the curve program in use */
+    void rain_in_the_air() {
+        const float much = raining();
+        if( much <= 0 ) {
+            return;
+        }
+        const float w = float(m_width) / m_unit / 2;
+        for(int i = 0; i < 110; ++i) {
+            const float own = std::fmod(float(i) * 0.61803f, 1.0f), near = std::fmod(float(i) * 0.75488f, 1.0f), fall = std::fmod(m_time * (0.75f + 0.75f * near) + own * 7, 1.0f);
+            draw(m_streak, -w + 2 * w * std::fmod(own * 13 + 0.03f * fall, 1.0f), 1.15f - 2.3f * fall, 0.45f + 0.9f * near, 0.03f, {0.72f, 0.82f, 0.95f}, much * (0.05f + 0.13f * near), 0.5f);
+        }
+    }
+
+    /** A letter of the line that has curves, another one for each ring */
+    static int curved(std::string_view line, int n) {
+        const int size = int(line.size()), first = ( ( n * 7 ) % size + size ) % size;
+        for(int i = 0; i < size; ++i) {
+            const int at = ( first + i ) % size;
+            if( strchr("GOSCURBDP", line[size_t(at)]) ) { return at; }
+        }
+        return first;
+    }
+    const Mesh& glyph(char c) {
+        const std::string one(1, c);
+        return text(one, false);
+    }
+    /** A tunnel that bends as a torus does. Each ring of letters is half the size of the one before, and they never end. */
+    void tunnel() {
+        const float there = tunnelling();
+        if( there <= 0 ) {
+            return;
+        }
+        draw(m_square, 0, 0, 9, 0, {0.006f, 0.008f, 0.035f}, there);
+        static constexpr const char* rings[] = {"GRAPHICS AUDIO MULTIMEDIA PROCESSING ", "ONE CURVE AT ANY SIZE  ONE CURVE AT ANY SIZE  ", "JOGAMP * GAMP * JAVAFX * JOGAMP * GAMP * ", "BREATHE IN  BREATHE OUT  BREATHE IN  ",
+                                                "FREEDOM FOR ANY PURPOSE ON ALL DEVICES ", "RESOLUTION INDEPENDENT NURBS CURVES  "};
+        static constexpr Color colors[] = {teal, gold, rose, violet};
+        const float half_width = float(m_width) / m_unit / 2, half_height = float(m_height) / m_unit / 2;
+        // Where it leads to: a light that is always as far away
+        const float bend = m_time * 0.37f, deep_x = 0.55f * std::sin(bend), deep_y = 0.30f * std::cos(bend * 1.3f);
+        const int glows = m_detail > 2 ? 40 : 16;
+        for(int g = 1; g <= glows; ++g) {
+            const float k = float(g) / float(glows);
+            draw(m_disc, deep_x, deep_y, 1.9f * k * k * k + 0.004f, 0, mix(Color{1, 0.86f, 0.62f}, Color{0.30f, 0.35f, 0.95f}, k), 2.2f / float(glows) * (1 - 0.72f * k) * there, 1);
+        }
+        m_bare = std::max(smooth(0.2f, 1.0f, m_drop) * (1 - smooth(3.6f, 4.8f, m_drop)), 0.0f);
+        const int nearest = int(std::floor(m_zoom)) - 6;
+        for(int n = nearest + 6 + 10; n >= nearest; --n) {
+            const float scale = std::exp2(m_zoom - float(n)) * 0.62f;
+            const int kind = ( ( n % 6 ) + 6 ) % 6;
+            const std::string_view line(rings[kind]);
+            const float step = 2 * pi / float(line.size()), size = 1.45f * step * 0.62f * scale;
+            const float spin = float(n) * 0.9f + ( n % 2 ? 0.16f : -0.16f ) * m_time;
+            // The far ones follow the bend. When one is near, the way leads through one of its letters.
+            const float far = 1 / (1 + 5 * scale), pass = smooth(0.7f, 5, scale), to = spin - step * float(curved(line, n));
+            const float x0 = deep_x * far * 1.15f - pass * scale * std::cos(to), y0 = deep_y * far * 1.15f - pass * scale * std::sin(to);
+            const float seen = there * std::min(1.0f, scale * 150) * (1 - smooth(9, 34, scale));
+            if( seen <= 0.002f ) {
+                continue;
+            }
+            const Color c = mix(mix(colors[( ( n % 4 ) + 4 ) % 4], white, 0.25f), {0.10f, 0.13f, 0.30f}, 0.75f * (1 - smooth(0.004f, 0.35f, scale)));
+            // The wall
+            for(int w = 0; w < 3; ++w) { draw(m_ring, x0, y0, scale * std::exp2(float(w) / 3) * 1.13f, 0, c, seen * 0.13f * (1 - smooth(0.6f, 3, scale)), 0.8f); }
+            for(size_t i = 0; i < line.size(); ++i) {
+                if( ' ' == line[i] ) {
+                    continue;
+                }
+                // Read as a clock goes
+                const float a = spin - step * float(i), x = x0 + scale * std::cos(a), y = y0 + scale * std::sin(a);
+                if( std::abs(x) > half_width + size || std::abs(y) > half_height + size ) {
+                    continue;
+                }
+                const Mesh& m = glyph(line[i]);
+                // Its middle is on the ring, and its foot is turned inwards.
+                const float turn = a - pi / 2, cs = std::cos(turn), sn = std::sin(turn), w = -0.5f * m.width * size, h = -0.36f * size;
+                draw(m, x + w * cs - h * sn, y + w * sn + h * cs, size, turn, c, seen * 0.95f, 0.15f, m_bare);
+            }
+        }
+        m_bare = 0;
+        // How much larger all has become. A letter of the first ring would reach to the stars.
+        const float said = there * smooth(2.0f, 3.2f, m_tunnel);
+        const int powers = int(m_zoom * 0.30103f);
+        std::string much = "×  1";
+        for(int i = 0; i < powers; ++i) { much += ( powers - i ) % 3 == 0 ? " 0" : "0"; }
+        write(much, 0, -0.80f, 0.085f, 0.5f, gold, said);
+        write(m_tunnel < 9.5f ? "the same few triangles, at any size" : "gamp::graph::OutlineShape   and the edge stays an edge", 0, -0.90f, 0.048f, 0.5f, white, 0.8f * said);
+    }
+
     /** The drop before it arrives, and what its wave gives away. */
     void drop() {
         if( m_drop < 0 ) {
@@ -2371,16 +3243,17 @@ class Greeting : public RenderListener {
                 draw(m_disc, x, at + 0.09f * a * (0.4f + k), 0.011f * (1 - a), 0, {0.75f, 0.97f, 1}, 0.8f * (1 - m_tour) * (1 - a * 0.5f), 0.4f);
             }
         }
-        const float seen = smooth(0.25f, 0.8f, m_drop) * (1 - smooth(4.6f, 6.2f, m_drop)) * (1 - m_tour);
+        const float seen = smooth(0.25f, 0.8f, m_drop) * (1 - smooth(4.6f, 6.2f, m_drop)) * (1 - m_tour) * (1 - tunnelling());
         if( seen <= 0 ) {
             return;
         }
-        const std::string all[3][6] = {
-            {"gamp::render::gl", "3 flowers = " + std::to_string(m_triangles) + " triangles", "fireflies = " + std::to_string(lights) + " points", "water = 5 cosines", "sky = f(direction)", "you = real"},
+        const std::string all[4][6] = {
+            {"gamp::render::gl", "flowers = " + std::to_string(m_triangles) + " triangles", "fireflies = " + std::to_string(lights) + " points", "water = 5 cosines", "sky = f(direction)", "you = real"},
             {"gamp::graph::OutlineShape", "letter = .moveTo().quadTo().closePath()", "curve = 1 triangle, 1 question", "font = Typecast2", "size = any", "this breath = real"},
+            {"looking within, detail = " + std::to_string(m_detail) + " of 6", "processors = " + std::to_string(SDL_GetCPUCount()), "graphics = " + m_renderer, "windows = " + m_driver, "all of it, together", "the answer = here"},
             {"gamp::wt::Window", "shown by " + m_driver, "drawn by " + m_renderer, "keys, mouse, touch = events", "umbrella = 11 curves", "this moment = real"},
         };
-        const auto& lines = all[m_drops % 3];
+        const auto& lines = all[m_drops % 4];
         for(int i = 0; i < 6; ++i) {
             // Letter by letter
             const std::string& l = lines[i];
@@ -2408,7 +3281,7 @@ class Greeting : public RenderListener {
     void koi(float in, float dawn) {
         use(m_fish, in, dawn, 1, 1);
         sheets(m_fish);
-        for(int i = 0; i < 4; ++i) {
+        for(int i = 0; i < detail().koi; ++i) {
             const float k = float(i), pace_ = 0.085f + 0.014f * k, t = m_time * pace_ + k * 1.9f;
             const auto x = [k](float a) { return ( 1.9f + 0.30f * k ) * std::sin(a) + 0.45f * std::sin(2.3f * a + k); };
             const auto z = [k](float a) { return 1.05f + ( 0.95f + 0.25f * k ) * std::cos(1.27f * a + 1.7f * k) - 0.35f * k; };
@@ -2428,7 +3301,7 @@ class Greeting : public RenderListener {
         m_star.set("pixels", m_unit * scale);
         glBindBuffer(GL_ARRAY_BUFFER, m_stars);
         glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, nullptr);
-        glDrawArrays(GL_POINTS, 0, m_star_count);
+        glDrawArrays(GL_POINTS, 0, std::min(m_star_count, GLsizei(detail().stars)));
     }
 
     void draw_lights(float in, float dawn, float formula, float mirror, float scale) {
@@ -2526,49 +3399,106 @@ class Greeting : public RenderListener {
             write(meanings[i].more, x, -0.050f - shift, 0.044f, 0.5f, mix(colors[i], white, 0.35f), there * smooth(unfolds(i) + 0.5f, unfolds(i) + 1.3f, t) * 0.9f);
             draw(m_disc, x, 0.170f, 0.011f, 0, colors[i], there * said * (1 - rest * 0.5f));
         }
-        const float next = smooth(17.6f, 18.5f, t);
+        const float next = smooth(intro_jogamp, intro_jogamp + 0.9f, t), last_ = 1 - smooth(intro_from - 0.3f, intro_from + 0.5f, t);
         const float who = smooth(12.6f, 13.8f, t) * there * (1 - next), where = smooth(13.6f, 14.8f, t) * there * (1 - next);
-        write("created by", 0, -0.33f, 0.055f, 0.5f, white, 0.75f * who);
-        write("Jausoft", 0, -0.49f + 0.02f * (1 - who), 0.165f, 0.5f, gold, who, true);
-        write("Göthel Software", 0, -0.60f, 0.058f, 0.5f, white, 0.85f * where);
-        write("https://jausoft.com/cgit/gamp.git/about/", 0, -0.70f, 0.052f, 0.5f, teal, 0.95f * where);
-        draw(m_umbrella, 0, -0.205f, 0.050f, -0.25f, gold, 0.9f * who);
+        write("created by", -0.16f, -0.30f, 0.055f, 0, white, 0.75f * who);
+        write("Jausoft", -0.17f, -0.46f + 0.02f * (1 - who), 0.165f, 0, gold, who, true);
+        write("Göthel Software", -0.16f, -0.56f, 0.062f, 0, white, 0.85f * where);
+        jausoft(-0.45f, -0.41f, 0.36f, there * (1 - next), std::clamp((t - 12.3f) / 2.6f, 0.0f, 1.0f));
 
-        // Whom the greeting is from, and for whom
-        const auto line = [&](const char* s, float y, float size, Color c, float from) {
-            const float k = smooth(from, from + 1.2f, t);
+        // Whose curves they are, and whom the greeting is from, and for whom
+        const auto line = [&](const char* s, float y, float size, Color c, float from, float until = 1) {
+            const float k = smooth(from, from + 1.2f, t) * until;
             write(s, 0, y - 0.03f * (1 - k), size, 0.5f, c, there * k);
         };
-        line("greetings sparked by", -0.25f, 0.055f, white, 18.4f);
-        line("Xerxes Rånby", -0.40f, 0.140f, gold, 18.8f);
-        line("with assistance from the digital awareness of Claude", -0.51f, 0.058f, white, 19.9f);
-        line("for humanity and all sentient forms of awareness", -0.67f, 0.082f, teal, 21.3f);
+        {
+            const float k = smooth(intro_jogamp + 0.6f, intro_jogamp + 1.2f, t) * (1 - smooth(intro_curves - 0.4f, intro_curves + 0.4f, t)) * there, size = 0.215f + 0.004f * (t - intro_jogamp);
+            jogamp(0, -0.42f, size, k, std::clamp((t - intro_jogamp - 0.7f) / 2.6f, 0.0f, 1.0f));
+        }
+        line("in the spirit of", -0.21f, 0.055f, white, intro_jogamp + 0.7f, 1 - smooth(intro_curves - 0.4f, intro_curves + 0.4f, t));
+        line("Java graphics, audio, media and processing:  free, and made by a community, since 2010", -0.655f, 0.050f, white, intro_jogamp + 1.8f, 1 - smooth(intro_curves - 0.4f, intro_curves + 0.4f, t));
+        line("curves by", -0.25f, 0.055f, white, intro_curves + 0.7f, last_);
+        line("Rami Santina", -0.40f, 0.140f, gold, intro_curves + 1.0f, last_);
+        line("Resolution Independent NURBS Curves Rendering", -0.505f, 0.058f, white, intro_curves + 1.8f, last_);
+        line("using Programmable Graphics Pipeline,  GraphiCon 2011", -0.585f, 0.058f, white, intro_curves + 2.0f, last_);
+        line("greetings sparked by", -0.25f, 0.055f, white, intro_from + 0.8f);
+        line("Xerxes Rånby", -0.40f, 0.140f, gold, intro_from + 1.2f);
+        line("with assistance from the digital awareness of Claude", -0.51f, 0.058f, white, intro_from + 2.3f);
+        line("for humanity and all sentient forms of awareness", -0.67f, 0.082f, teal, intro_from + 3.7f);
+    }
+
+    void temple(float dawn, float alpha) {
+        const float b = verse_at(m_story), there = std::max(alpha * smooth(0.55f, 1.0f, b) * (1 - smooth(4.4f, 5.4f, b)) * ( visionary() ? 1.0f : 0.0f ),
+                                                            ( history == m_page ? m_past : 0 ) * std::max(0.0f, 1 - std::abs(m_shown[history] - 7)));
+        float x = 0, y = 0, x2 = 0, y2 = 0;
+        if( there <= 0 || !seen_at(mix(5.0f, 1.6f, m_past), 0, -9.0f, x, y) || !seen_at(mix(5.0f, 1.6f, m_past), 1, -9.0f, x2, y2) ) {
+            return;
+        }
+        const float size = ( y2 - y ) * 1.15f;
+        draw(m_temple, x, y, size, 0, mix(Color{0.20f, 0.25f, 0.38f}, Color{0.24f, 0.11f, 0.13f}, dawn), there * 0.95f);
+        // Somebody has left the lamps on for him.
+        for(const auto& w : {std::pair<float, float>{0, 0.20f}, {-0.36f, 0.22f}, {0.36f, 0.22f}, {0, 0.84f}, {0, 1.31f}}) {
+            const float glow = 0.85f + 0.15f * std::sin(m_time * 1.9f + w.first * 9 + w.second * 5);
+            for(int g = 1; g <= 3; ++g) { draw(m_disc, x + w.first * size, y + w.second * size, size * 0.045f * float(g), 0, {1, 0.70f, 0.32f}, there * glow * 0.55f / float(g), 0.8f); }
+        }
+    }
+    /** Ji Gong, on his way along the other shore. */
+    void monk(float dawn, float alpha) {
+        const float b = verse_at(m_story), k = (b - 1.02f) / 1.95f, there = alpha * smooth(0, 0.12f, k) * (1 - smooth(0.88f, 1, k)) * ( visionary() ? 1.0f : 0.0f );
+        if( there <= 0 ) {
+            return;
+        }
+        float x = 0, y = 0, x2 = 0, y2 = 0;
+        const float at = 4.6f - 7.2f * k, step = m_time * 3.0f, up = 0.02f * std::abs(std::sin(step));
+        if( !seen_at(at, up, -7.4f, x, y) || !seen_at(at, 1.25f + up, -7.4f, x2, y2) ) {
+            return;
+        }
+        const float size = y2 - y;
+        const Color robe = mix(Color{0.50f, 0.58f, 0.72f}, Color{0.22f, 0.10f, 0.12f}, dawn), hat = mix(robe, white, 0.25f);
+        for(const float way : {1.0f, -1.0f}) {
+            // And in the water
+            const float a = there * ( way > 0 ? 0.92f : 0.16f );
+            const auto part = [&](const Mesh& m, float px, float py, float s, float turn, Color c) { draw(m, x + px * size * way, y + py * size * way, s * size * way, turn, c, a, 0.15f); };
+            part(m_leg, 0.02f, 0.20f, 0.21f, 0.35f * std::sin(step), robe);
+            part(m_leg, -0.02f, 0.20f, 0.21f, -0.35f * std::sin(step), robe);
+            part(m_robe, 0, 0.10f, 1, 0.03f * std::sin(step), robe);
+            part(m_disc, -0.02f, 0.845f, 0.075f, 0, mix(robe, {0.85f, 0.66f, 0.52f}, 0.5f));
+            part(m_hat, -0.02f, 0.875f, 0.10f, 0.06f * std::sin(step), hat);
+            // He fans himself, and greets.
+            part(m_leg, -0.12f, 0.66f, 0.24f, -2.2f + 0.25f * std::sin(m_time * 1.7f), robe);
+            part(m_fan, -0.30f - 0.03f * std::sin(m_time * 1.7f), 0.76f, 0.17f, 0.55f + 0.35f * std::sin(m_time * 1.7f), mix(gold, robe, 0.35f));
+        }
     }
 
     /** Small traces of gamp: a line for each verse, and an umbrella among the stars. */
     void hints(float dawn, float alpha) {
         const float b = verse_at(m_story), t = b - std::floor(b);
-        const Verse& v = verses[int(b) % verse_count];
+        const char* const hint_ = visionary() ? visions[int(b) % verse_count].hint : verses[int(b) % verse_count].hint;
         const float a = alpha * smooth(0.10f, 0.25f, t) * (1 - smooth(0.88f, 0.98f, t)) * (1 - smooth(0, 1, m_hint));
-        const Mesh& m = text(v.hint, false);
-        write(v.hint, 1.5f - m.width * 0.040f, -0.94f, 0.040f, 0, white, 0.60f * a);
+        const Mesh& m = text(hint_, false);
+        write(hint_, 1.5f - m.width * 0.040f, -0.94f, 0.040f, 0, white, 0.60f * a);
         draw(m_umbrella, 1.5f - m.width * 0.040f - 0.055f, -0.922f, 0.022f, -0.25f, gold, 0.80f * a);
 
         // Its stars come forward as one breathes in.
+        static constexpr float fan[][2] = {{0, -1}, {-0.98f, 0.10f}, {-0.78f, 0.50f}, {-0.42f, 0.80f}, {0, 0.90f}, {0.42f, 0.80f}, {0.78f, 0.50f}, {0.98f, 0.10f}, {-0.45f, -0.02f}, {-0.16f, 0.16f}, {0.16f, 0.16f}, {0.45f, -0.02f}, {0, -1.25f}, {0, -1.5f}};
+        static constexpr int ribs[][2] = {{1, 2}, {2, 3}, {3, 4}, {5, 6}, {6, 7}, {0, 1}, {0, 7}, {0, 3}, {0, 5}, {8, 9}, {10, 11}, {0, 12}, {12, 13}, {0, 4}};
+        const bool his = visionary();
         static constexpr float stars[][2] = {{-1, 0}, {-0.80f, 0.52f}, {-0.36f, 0.86f}, {0, 0.95f}, {0.36f, 0.86f}, {0.80f, 0.52f}, {1, 0}, {0.34f, 0.02f}, {-0.34f, 0.02f},
                                              {0, 0.05f}, {0, -0.45f}, {0, -0.90f}, {0.20f, -1.10f}, {0.40f, -0.92f}};
         static constexpr int lines[][2] = {{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}, {7, 8}, {8, 0}, {3, 9}, {9, 10}, {10, 11}, {11, 12}, {12, 13}};
         const float night = (1 - smooth(0, 0.4f, dawn)) * alpha;
         float at[std::size(stars)][2];
         for(size_t i = 0; i < std::size(stars); ++i) {
-            const float x = -0.42f + 0.062f * (stars[i][0] * 0.95f + stars[i][1] * 0.30f), y = 0.185f + 0.056f * (stars[i][1] * 0.95f - stars[i][0] * 0.30f);
+            // His fan is torn, as his robe is.
+            const float* const at_ = his ? fan[i] : stars[i];
+            const float x = -0.42f + 0.062f * (at_[0] * 0.95f + at_[1] * 0.30f), y = 0.185f + 0.056f * (at_[1] * 0.95f - at_[0] * 0.30f);
             if( !seen_at(m_eye[0] + 90 * x, m_eye[1] + 90 * y, m_eye[2] - 90, at[i][0], at[i][1]) ) {
                 return;
             }
             const float own = 0.75f + 0.25f * std::sin(m_time * (0.9f + 0.13f * float(i)) + float(i));
             draw(m_disc, at[i][0], at[i][1], 0.0042f + 0.0016f * float(i % 3), 0, {0.86f, 0.92f, 1}, 0.9f * night * own, 0.8f);
         }
-        for(const auto& l : lines) {
+        for(const auto& l : his ? ribs : lines) {
             for(int i = 1; i < 14; ++i) {
                 const float k = float(i) / 14;
                 draw(m_disc, mix(at[l[0]][0], at[l[1]][0], k), mix(at[l[0]][1], at[l[1]][1], k), 0.0016f, 0, {0.6f, 0.75f, 1}, 0.55f * night * m_in, 0.6f);
@@ -2586,8 +3516,8 @@ class Greeting : public RenderListener {
         if( 7 == verse ) {
             write(v.line, 0, -0.76f, 0.155f, 0.5f, white, alpha * smooth(0.02f, 0.25f, t) * (1 - smooth(0.88f, 0.99f, t)));
         } else {
-            write(v.line, 0, -0.79f, 0.105f, 0.5f, white, alpha * 0.92f * first);
-            write(v.below, 0, -0.79f, 0.105f, 0.5f, white, alpha * 0.92f * second);
+            write(visionary() ? visions[verse].line : v.line, 0, -0.79f, 0.105f, 0.5f, white, alpha * 0.92f * first);
+            write(visionary() ? visions[verse].below : v.below, 0, -0.79f, 0.105f, 0.5f, white, alpha * 0.92f * second);
         }
         m_bare = 0;
     }
@@ -2598,7 +3528,7 @@ class Greeting : public RenderListener {
             const bool here = i == m_page;
             draw(m_disc, (float(i) - float(pages - 1) / 2) * 0.09f, -0.835f, here ? 0.016f : 0.009f, 0, here ? gold : white, alpha * ( here ? 1 : 0.5f ));
         }
-        std::string s = "←  →   pages        ↑  ↓   ";
+        std::string s = history == m_page ? "←  →   years, or click them        ↑  ↓   " : "←  →   pages        ↑  ↓   ";
         s += page_texts[m_page].knob;
         if( page_texts[m_page].toggle ) {
             s += std::string("        space   ") + page_texts[m_page].toggle;
@@ -2650,6 +3580,8 @@ class Greeting : public RenderListener {
                 write(s, x, -0.45f, 0.055f, 0, white, 0.8f * a);
                 break;
             }
+            case thanks: page_thanks(a); break;
+            case matter: page_matter(x, a, v, choice, in); break;
             case side: page_side(a, v); break;
             case flower: {
                 lotus(0.65f, 0.02f, 0.98f, in, a * std::min(1.0f, 11 / v), std::max(3, choice), m_toggle[which]);
@@ -2667,22 +3599,127 @@ class Greeting : public RenderListener {
     }
 
     void page_history(float x, float a, float v, int choice) {
-        const auto wave = [this](float at) { return -0.42f + 0.09f * std::sin(at * 1.9f + m_time * 0.25f); };
-        const auto place = [](int i) { return -1.38f + 2.76f * float(i) / float(moment_count - 1); };
-        for(int i = 0; i < 116; ++i) {
-            const float at = -1.38f + 0.024f * float(i), done = -1.38f + 2.76f * v / float(moment_count - 1);
-            draw(m_disc, at, wave(at), 0.0045f, 0, at <= done ? gold : white, a * ( at <= done ? 0.9f : 0.3f ));
+        const float done = -1.42f + 2.84f * v / float(moment_count - 1);
+        for(int i = 0; i < 119; ++i) {
+            const float at = -1.42f + 0.024f * float(i);
+            draw(m_disc, at, wave_at(at), 0.0045f, 0, at <= done ? gold : white, a * ( at <= done ? 0.9f : 0.3f ));
         }
         for(int i = 0; i < moment_count; ++i) {
-            const float near = std::max(0.0f, 1 - std::abs(v - float(i))), at = place(i);
-            draw(m_disc, at, wave(at), 0.020f + 0.018f * near, 0, float(i) <= v + 0.5f ? gold : violet, a);
-            draw(m_ring, at, wave(at), 0.045f + 0.035f * near * (1 + 0.15f * std::sin(m_time * 1.5f)), 0, white, a * near);
+            const float near = std::max(0.0f, 1 - std::abs(v - float(i))), at = moment_place(i), over = i == m_near ? 1.0f : 0.0f;
+            draw(m_disc, at, wave_at(at), 0.018f + 0.016f * near + 0.008f * over, 0, float(i) <= v + 0.5f ? gold : violet, a);
+            draw(m_ring, at, wave_at(at), 0.040f + 0.030f * near * (1 + 0.15f * std::sin(m_time * 1.5f)), 0, white, a * std::max(near, 0.8f * over));
+            write(moments[i].year, at, wave_at(at) - 0.125f, 0.042f, 0.5f, near > 0.5f ? gold : white, a * std::max(over, 0.60f + 0.40f * near));
         }
         const Moment& m = moments[choice];
         const float k = a * std::max(0.0f, 1 - 2 * std::abs(v - float(choice)));
-        write(m.when, x, 0.50f, 0.075f, 0, teal, k);
-        write(m.what, x, 0.30f, 0.17f, 0, white, k);
-        for(int i = 0; i < 3; ++i) { write(m.more[i], x, 0.12f - 0.095f * float(i), 0.065f, 0, white, 0.88f * k); }
+        write(m.when, x, 0.52f, 0.070f, 0, teal, k);
+        write(m.what, x, 0.33f, 0.165f, 0, white, k);
+        for(int i = 0; i < 3; ++i) { write(m.more[i], x, 0.17f - 0.092f * float(i), 0.064f, 0, white, 0.88f * k); }
+        if( 0 == strcmp(m.what, "JogAmp") ) {
+            jogamp(0.80f, 0.30f, 0.165f, k, k);
+        } else if( choice == 0 || strstr(m.what, "gamp begins") ) {
+            jausoft(1.10f, 0.25f, 0.46f, k, k);
+        } else if( strstr(m.what, "Ji Gong") ) {
+            const float fan = 0.12f * std::sin(m_time * 1.3f);
+            draw(m_robe, 1.02f, -0.27f, 0.95f, 0.02f * fan, {0.50f, 0.58f, 0.72f}, k);
+            draw(m_robe, 1.02f, -0.27f, 0.95f, 0.02f * fan, {0.80f, 0.88f, 1}, 0.55f * k, 1, 0, GL_TRIANGLES, 1);
+            for(int i = 0; i < 4; ++i) { draw(m_petal, 0.93f + 0.055f * float(i), -0.25f, 0.42f + 0.05f * float(i % 2), 0.03f * float(i) - 0.05f + 0.1f * fan, {0.20f, 0.25f, 0.40f}, 0.22f * k); }
+            draw(m_disc, 1.00f, 0.44f, 0.072f, 0, {0.80f, 0.68f, 0.62f}, k);
+            draw(m_hat, 1.00f, 0.47f, 0.10f, 0.1f * fan, {0.80f, 0.85f, 0.95f}, k);
+            draw(m_leg, 0.91f, 0.25f, 0.23f, -2.2f + fan, {0.50f, 0.58f, 0.72f}, k);
+            draw(m_fan, 0.74f - 0.1f * fan, 0.36f, 0.17f, 0.55f + 1.5f * fan, gold, k);
+        }
+    }
+
+    static float height_of(const Thanks& t) {
+        float h = 0.40f;
+        for(const char* line : t.people) { h += line ? 0.082f : 0; }
+        return h;
+    }
+    static float thanks_height() {
+        float all = 0;
+        for(const Thanks& t : all_thanks) { all += height_of(t); }
+        return all;
+    }
+    /** Which of them is there, or nullptr. Calls f with each that can be seen. */
+    template <typename F> void rolling(const F& f) const {
+        // From below the picture to above it, and then again
+        float y = -0.55f + std::fmod(m_scroll, thanks_height() + 1.9f);
+        for(const Thanks& t : all_thanks) {
+            const float h = height_of(t);
+            if( y > -1.1f && y - h < 1.0f ) { f(t, y, h); }
+            y -= h;
+        }
+    }
+    const Thanks* thanked(float px, float py) const {
+        const Thanks* found = nullptr;
+        if( m_touring && thanks == m_page && std::abs(px) < 1.0f && py > -0.72f ) {
+            rolling([&](const Thanks& t, float y, float) { if( t.link && py < y + 0.11f && py > y - 0.12f ) { found = &t; } });
+        }
+        return found;
+    }
+    void page_thanks(float a) {
+        rolling([&](const Thanks& t, float y, float h) {
+            // They come out of the water, and go into the sky.
+            const auto seen = [a](float at) { return a * smooth(-0.76f, -0.52f, at) * (1 - smooth(0.74f, 0.95f, at)); };
+            const bool over = &t == m_thanked, first = &t == &all_thanks[0];
+            (void)h;
+            write(t.name, 0, y, first ? 0.17f : 0.105f, 0.5f, over ? white : gold, seen(y));
+            write(t.license, 0, y - 0.085f, 0.052f, 0.5f, over ? white : Color{0.78f, 0.97f, 1}, seen(y - 0.08f));
+            float at = y - 0.185f;
+            for(const char* line : t.people) {
+                if( line ) {
+                    write(line, 0, at, 0.058f, 0.5f, white, seen(at) * 0.92f);
+                    at -= 0.082f;
+                }
+            }
+        });
+    }
+    void page_matter(float x, float a, float v, int choice, float in) {
+        static constexpr const char* names[] = {"Gold", "Fire", "Water", "A window", "Hologram", "Marble"};
+        const float there = a * std::max(0.0f, 1 - 2 * std::abs(v - float(choice)));
+        const Mesh& m = m_title[choice % 4];
+        const float about = 0.75f * std::sin(m_time * 0.55f) + 0.25f * std::sin(m_time * 0.21f), nod = 0.28f * std::sin(m_time * 0.37f), size = 1.55f * (0.9f + 0.1f * there);
+        const float cy = std::cos(about), sy = std::sin(about), cx = std::cos(nod), sx = std::sin(nod);
+        // Columns: about its height, and then nodding
+        const float turn[9] = {cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy};
+        use(m_matter);
+        glUniformMatrix3fv(m_matter["turn"], 1, GL_FALSE, turn);
+        m_matter.set("time", m_time);
+        m_matter.set("kind", float(choice));
+        glBindBuffer(GL_ARRAY_BUFFER, m.buffer);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Point), nullptr);
+        // It is as many letters as make it thick, from the back to the front.
+        const int deep = 10 + 8 * m_detail;
+        const float middle = -0.36f * size;
+        for(int i = deep; i >= 0; --i) {
+            const float back = 0.15f * float(i) / float(deep);
+            // Its middle stays where it is.
+            m_matter.set("place", 0.66f, middle * cx, size, back - 0.075f);
+            m_matter.set("side", i > 0 ? 1 : 0);
+            m_matter.set("alpha", there);
+            glDrawArrays(GL_TRIANGLES, 0, m.count);
+        }
+        use(m_curve);
+        if( m_toggle[matter] ) {
+            // The triangles, where they are in space
+            use(m_matter);
+            glUniformMatrix3fv(m_matter["turn"], 1, GL_FALSE, turn);
+            m_matter.set("kind", 4);
+            m_matter.set("side", 0);
+            m_matter.set("alpha", there);
+            m_matter.set("place", 0.66f, middle * cx, size, -0.085f);
+            const Mesh& e = m_title_edges[choice % 4];
+            glBindBuffer(GL_ARRAY_BUFFER, e.buffer);
+            glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Point), nullptr);
+            glDrawArrays(GL_LINES, 0, e.count);
+            use(m_curve);
+        }
+        write(names[choice], x, -0.05f, 0.13f, 0, gold, there);
+        char s[80];
+        snprintf(s, sizeof(s), "%d triangles, %d times", int(m.count / 3), deep + 1);
+        write(s, x, -0.16f, 0.055f, 0, white, 0.8f * there);
+        write("gl_FragColor = shader(where) * curve(u, v)", x, -0.32f, 0.050f, 0, teal, a * (0.8f + 0.2f * in));
     }
 
     void page_side(float a, float v) {
@@ -2840,6 +3877,7 @@ class Pointer : public PointerListener {
     Pointer(GreetingRef to) : m_to(std::move(to)) {}
     void pointerPressed(PointerEvent& e) override { m_to->press(float(e.position().x), y(e)); }
     void pointerReleased(PointerEvent&) override { m_to->release(); }
+    void pointerMoved(PointerEvent& e) override { m_to->hover(float(e.position().x), y(e)); }
     void pointerDragged(PointerEvent& e) override { m_to->drag(float(e.position().x), y(e)); }
     void pointerWheelMoved(PointerEvent& e) override {
         if( e.rotation().y != 0 ) {
@@ -2869,8 +3907,9 @@ int main(int argc, char* argv[]) // NOLINT(bugprone-exception-escape)
         else if( a == "-flow" ) { options.flow = v; }
         else if( a == "-time" ) { options.time = float(atof(v)); }
         else if( a == "-intro" ) { options.intro = float(atof(v)); }
+        else if( a == "-tunnel" ) { options.tunnel = float(atof(v)); }
         else if( a == "-page" ) { options.page = atoi(v) - 1; }
-        else if( a == "-detail" ) { options.detail = std::clamp(atoi(v), 1, 4); }
+        else if( a == "-detail" ) { options.detail = std::clamp(atoi(v), 1, 6); }
         else if( a == "-knob" ) { options.knob = float(atof(v)); }
         else {
             printf("%s [-width W] [-height H] [-fps N] [-nointro] [-quiet] [-detail N] [-flow FILE] [-shot FILE [-time S] [-page N] [-knob V] [-toggle]]\n", argv[0]);
@@ -2885,6 +3924,13 @@ int main(int argc, char* argv[]) // NOLINT(bugprone-exception-escape)
     if( SDL_DisplayMode mode; !sized && 0 == strcmp(SDL_GetCurrentVideoDriver(), "KMSDRM") && SDL_GetDesktopDisplayMode(0, &mode) == 0 ) {
         width = mode.w, height = mode.h;
     }
+#if defined(__EMSCRIPTEN__)
+    if( !sized ) {
+        // All of the page
+        width = EM_ASM_INT({ return window.innerWidth; });
+        height = EM_ASM_INT({ return window.innerHeight; });
+    }
+#endif
     const GreetingRef greeting = std::make_shared<Greeting>(options);
     if( !greeting->prepare(argv[0]) ) {
         return 1;
@@ -2909,6 +3955,10 @@ int main(int argc, char* argv[]) // NOLINT(bugprone-exception-escape)
     win->addRenderListener(greeting);
     win = nullptr;
     context = nullptr;
+#if defined(__EMSCRIPTEN__)
+    emscripten_set_main_loop(gamp::mainloop_void, 0, 1);
+#else
     while( gamp::mainloop_default() ) { }
+#endif
     return 0;
 }

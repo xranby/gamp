@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>gamp - Happy New Year 2027</title>
+    <meta name="description" content="A greeting for 2027 by gamp: a lotus on a pond, drawn by NURBS curves and WebAssembly.">
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #03040d; color: #fff; font: 300 18px/1.6 Lato, "Helvetica Neue", sans-serif; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; display: block; }
+      #door { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2em; text-align: center; transition: opacity 1.2s; }
+      #door.open { opacity: 0; pointer-events: none; }
+      h1 { margin: 0; font-weight: 300; font-size: 3em; letter-spacing: .3em; padding-left: .3em; color: #ffcc73; }
+      button { font: inherit; color: #fff; background: #ffffff14; border: 1px solid #59d9e0; border-radius: 2em; padding: .6em 2.2em; cursor: pointer; }
+      button:hover, button:focus-visible { background: #59d9e044; outline: none; }
+      button:disabled { opacity: .5; cursor: default; }
+      a { color: #59d9e0; }
+      small { opacity: .75; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+    <div id="door">
+      <h1>gamp</h1>
+      <div id="status">A greeting for 2027 comes to you as WebAssembly&nbsp;...</div>
+      <button id="enter" disabled>enter, with music</button>
+      <small>H history &middot; D what it really is &middot; T tunnel &middot; G greetings &middot; M music &middot; F whole display<br>
+        <a href="https://jausoft.com/cgit/gamp.git/about/">gamp, by Jausoft</a>, free software under the MIT License</small>
+    </div>
+    <script>
+      // The music may only begin when somebody has clicked: so all begins then.
+      const canvas = document.getElementById('canvas'), door = document.getElementById('door'), enter = document.getElementById('enter'), words = document.getElementById('status');
+      const say = text => { words.textContent = text; };
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); door.className = ''; say('The graphics were taken away. Please load the page again.'); });
+      var Module = {
+        canvas, noInitialRun: true,
+        // ?-nointro&-quiet&-detail&3 are given to it as arguments.
+        arguments: location.search.slice(1).split('&').filter(Boolean).map(decodeURIComponent),
+        print: (...text) => console.log(...text), printErr: (...text) => console.warn(...text),
+        onRuntimeInitialized() { say('It is here.'); enter.disabled = false; enter.focus(); },
+        onAbort(what) { door.className = ''; say('Sorry, it cannot run here: ' + what); }
+      };
+      enter.addEventListener('click', () => { door.className = 'open'; canvas.focus(); setTimeout(() => callMain(Module.arguments), 60); });
+      if (!window.WebAssembly) say('Sorry, this browser has no WebAssembly.');
+    </script>
+    <script src="NewYear2027.js" onerror="say('Its program is missing: NewYear2027.js')"></script>
+  </body>
+</html>
