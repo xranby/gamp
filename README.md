@@ -234,7 +234,8 @@ time the story begins again.
 - it finds out how much detail the computer and its memory have room for; `-detail 1` to `-detail 6` hold it
 - run `build/release-ftlc/examples/NewYear2027`; `-flow FILE` takes a formula of yours, and compiles it whenever the file is saved; `-nointro` begins at the pond, `-quiet` is without music
 - for the web: `emcmake cmake --preset release-wasm`, `cmake --build --preset release-wasm --target NewYear2027`, and a web server for
-  `NewYear2027.html`, `.js` and `.wasm` in `build/release-wasm/examples`
+  `NewYear2027.html`, `.js` and `.wasm` in `build/release-wasm/examples`. The `emscripten` of Debian and Ubuntu wants a cache that it may
+  write to: a copy of `/usr/share/emscripten/cache`, named by `EM_CACHE`, and `EM_FROZEN_CACHE=0`
 - the same for JavaFX, where the formula is typed in: `java --enable-native-access=ALL-UNNAMED -cp javafx-gamp.jar:test Main NewYear`
   in `dist/openjfx-ftlc`, which the build target `openjfx-ftlc` makes
 

@@ -2373,12 +2373,12 @@ class Greeting : public RenderListener {
         // Two thirds of a sixtieth of a second, for the rest of the computer wants to live as well.
         while( ms < 5.5 && d < most ) {
             const double more = takes(d + 1);
-            if( more > 11 ) {
+            if( more > 10 ) {
                 break;
             }
             ++d, ms = more;
         }
-        while( ms > 14 && d > 1 ) { ms = takes(--d); }
+        while( ms > 13 && d > 1 ) { ms = takes(--d); }
         m_detail = d;
         canvases();
         printf("detail %d of 6: %.1f ms a picture, %ld MB free, %s\n", d, ms, free_memory(), m_renderer.c_str());
@@ -2401,7 +2401,7 @@ class Greeting : public RenderListener {
                 canvases();
             }
         }
-        m_slow = std::max(0.0f, m_slow + ( took > 0.026f ? took : -took ));
+        m_slow = std::max(0.0f, m_slow + ( took > 0.021f ? took : -took ));
         if( m_slow > 2 && m_detail > 1 ) {
             --m_detail;
             m_slow = 0;
