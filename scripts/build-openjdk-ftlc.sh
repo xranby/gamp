@@ -1,14 +1,16 @@
 #! /bin/sh
 #
-# Builds OpenJDK 25 with the ftlc submodule's compiler: the java launcher, the VM and java.base's native
-# libraries. The VM has ftlc in it and uses it as a JIT compiler. The build target openjdk-ftlc runs this.
+# Builds all of OpenJDK 25 with the ftlc submodule's compiler in the place of gcc: the VM, the native libraries and
+# the launchers, and its Java classes with the JDK that is installed. The VM has ftlc in it and uses it as a JIT
+# compiler. The build target openjdk-ftlc runs this.
 #
-# The result is dist/openjdk-ftlc-linux-amd64/jdk, for x86-64 Linux. Its Java classes and other libraries come
-# from the installed JDK 25, which has to be of the same version as the source.
+# The result is dist/openjdk-ftlc-linux-amd64/jdk, for x86-64 Linux.
 #
-#   BOOT_JDK     that JDK                          (default: what javac is from, or one in /usr/lib/jvm)
+#   BOOT_JDK     a JDK 25                          (default: what javac is from, or one in /usr/lib/jvm)
 #   OPENJDK_DIR  a checkout of the source to use   (default: build/openjdk, fetched if it is not there)
-#   JOBS         how many libraries to compile at once
+#   JOBS         how much to compile at once       (default: 2)
+#
+# Arguments are for OpenJDK's configure, such as --enable-headless-only or where to find headers.
 
 set -e
 
@@ -17,7 +19,7 @@ rootdir=`dirname $sdir`
 
 url=https://github.com/xranby/jdk
 branch=jdk25-ftlc
-revision=6da8b1faefcc088d8d15068007199b70b860a2c4
+revision=d160026704113b6e1f81be487b624e00255e8751
 
 if [ "`uname -sm`" != "Linux x86_64" ] ; then
     echo "ERROR: openjdk-ftlc builds for x86-64 Linux, there"
@@ -38,7 +40,7 @@ if [ -z "$BOOT_JDK" ] ; then
     fi
 fi
 export BOOT_JDK
-echo "build-openjdk-ftlc: with the classes of $BOOT_JDK"
+echo "build-openjdk-ftlc: classes compiled by $BOOT_JDK"
 
 $sdir/bootstrap-ftlc.sh
 
@@ -66,4 +68,4 @@ if [ ! -f $jit ] || [ $ftlc -nt $jit ] ; then
         -shared -Wl,-soname,libftlcjit.so -o $jit)
 fi
 
-FTLC=$ftlc FTLC_JIT=$jit $src/make/ftlc/build.sh -o $rootdir/dist/openjdk-ftlc-linux-amd64
+FTLC=$ftlc FTLC_JIT=$jit $src/make/ftlc/build.sh -o $rootdir/dist/openjdk-ftlc-linux-amd64 -- "$@"

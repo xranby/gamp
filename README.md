@@ -222,13 +222,16 @@ Following debug presets are defined in `CMakePresets.json`
   - run `scripts/build-preset.sh release-ftlc-arm64`, the result is in `dist/release-ftlc-linux-arm64-gcc`
   - needs no arm64 packages here; the arm64 machine needs `libsdl2-2.0-0`, `libgles2` and `libgl1`
 
-The build target `openjdk-ftlc` builds OpenJDK 25 with the `ftlc` submodule: the `java` launcher, the VM and the core native
-libraries. The VM has `ftlc`'s code generator in it, and uses it as a JIT compiler for methods that compute.
+The build target `openjdk-ftlc` builds all of OpenJDK 25 with the `ftlc` submodule in the place of `gcc`: the VM, the native
+libraries, the launchers and the Java classes. The VM has `ftlc`'s code generator in it, and uses it as a JIT compiler for
+methods that compute.
 - run `cmake --build --preset release-ftlc --target openjdk-ftlc`, or `scripts/build-openjdk-ftlc.sh`
 - the result is in `dist/openjdk-ftlc-linux-amd64/jdk`; `java -XX:+PrintFtlc` tells what `ftlc` compiles
-- for x86-64 Linux; needs JDK 25.0.5.1 (`openjdk-25-jdk`), `python3`, `make`, `autoconf`, `gcc`, `libasound2-dev`,
-  `libfreetype-dev` and about 3 GB of disk
-- the VM has the C1 compiler and the serial collector, not C2 or the other collectors
+- for x86-64 Linux; needs a JDK 25 (`openjdk-25-jdk`), `make`, `autoconf`, `zip`, `unzip`, `libasound2-dev`, `libcups2-dev`,
+  `libfontconfig-dev`, `libx11-dev`, `libxext-dev`, `libxrender-dev`, `libxrandr-dev`, `libxtst-dev`, `libxt-dev`, `libxi-dev`,
+  `zlib1g-dev`, 4 GB of memory and about 3 GB of disk
+- arguments of the script are for OpenJDK's `configure`: `--enable-headless-only` needs fewer packages
+- the VM has the C1 compiler and all garbage collectors, but not C2, Flight Recorder or class data archives
 
 Kick-off the workflow by e.g. using preset `release-gcc` to configure, build, test, install and building documentation.
 You may skip `install` and `doc` by dropping it from `--target`.
