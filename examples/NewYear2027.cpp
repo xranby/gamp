@@ -1013,7 +1013,7 @@ constexpr Meaning meanings[] = {
     {"M", "Multimedia", "pictures that move"},
     {"P", "Processing", "of data, and with AI"},
 };
-constexpr float intro_seconds = 21, intro_leaves = 17.5f;
+constexpr float intro_seconds = 29, intro_leaves = 25.5f;
 
 struct Options {
     std::string shot, flow;
@@ -1540,7 +1540,7 @@ class Greeting : public RenderListener {
             }
             const float begin = m_options.intro >= 0 ? 0 : std::max(0.0f, m_options.time - 12);
             m_time = m_story = begin;
-            for(int i = 0; i < 24 * 60 && m_time < m_options.time; ++i) {
+            for(int i = 0; i < 32 * 60 && m_time < m_options.time; ++i) {
                 update(1.0f / 60);
                 if( m_compiler.busy() ) {
                     SDL_Delay(5);
@@ -1987,7 +1987,7 @@ class Greeting : public RenderListener {
         m_music.verse = b;
         if( introducing ) {
             // It rises to the letters, and rests at the name of who made it.
-            m_music.verse = m_intro < 2.4f ? 6.1f : m_intro < 4.9f ? 6.6f : m_intro < 8.4f ? 7.1f : m_intro < 11.9f ? 7.6f : m_intro < 14.8f ? 8.1f : 8.6f;
+            m_music.verse = m_intro < 2.4f ? 6.1f : m_intro < 4.9f ? 6.6f : m_intro < 8.4f ? 7.1f : m_intro < 11.9f ? 7.6f : m_intro < 14.8f ? 8.1f : m_intro < 18 ? 8.6f : m_intro < 21.5f ? 9.1f : 8.6f;
             for(; m_unfolded < 4 && m_intro > unfolds(m_unfolded); ++m_unfolded) { ++m_music.touches; }
         }
         m_music.breath = m_in;
@@ -2526,12 +2526,23 @@ class Greeting : public RenderListener {
             write(meanings[i].more, x, -0.050f - shift, 0.044f, 0.5f, mix(colors[i], white, 0.35f), there * smooth(unfolds(i) + 0.5f, unfolds(i) + 1.3f, t) * 0.9f);
             draw(m_disc, x, 0.170f, 0.011f, 0, colors[i], there * said * (1 - rest * 0.5f));
         }
-        const float who = smooth(12.6f, 13.8f, t) * there, where = smooth(13.6f, 14.8f, t) * there;
+        const float next = smooth(17.6f, 18.5f, t);
+        const float who = smooth(12.6f, 13.8f, t) * there * (1 - next), where = smooth(13.6f, 14.8f, t) * there * (1 - next);
         write("created by", 0, -0.33f, 0.055f, 0.5f, white, 0.75f * who);
         write("Jausoft", 0, -0.49f + 0.02f * (1 - who), 0.165f, 0.5f, gold, who, true);
         write("Göthel Software", 0, -0.60f, 0.058f, 0.5f, white, 0.85f * where);
         write("https://jausoft.com/cgit/gamp.git/about/", 0, -0.70f, 0.052f, 0.5f, teal, 0.95f * where);
         draw(m_umbrella, 0, -0.205f, 0.050f, -0.25f, gold, 0.9f * who);
+
+        // Whom the greeting is from, and for whom
+        const auto line = [&](const char* s, float y, float size, Color c, float from) {
+            const float k = smooth(from, from + 1.2f, t);
+            write(s, 0, y - 0.03f * (1 - k), size, 0.5f, c, there * k);
+        };
+        line("greetings sparked by", -0.25f, 0.055f, white, 18.4f);
+        line("Xerxes Rånby", -0.40f, 0.140f, gold, 18.8f);
+        line("with assistance from the digital awareness of Claude", -0.51f, 0.058f, white, 19.9f);
+        line("for humanity and all sentient forms of awareness", -0.67f, 0.082f, teal, 21.3f);
     }
 
     /** Small traces of gamp: a line for each verse, and an umbrella among the stars. */
