@@ -30,7 +30,7 @@ rootdir=`dirname $sdir`
 
 url=https://github.com/xranby/jfx
 branch=jfx25-gamp
-revision=f0ca65211e03bb9eb8a3ff25ba8915cab9f1734b
+revision=af5a01f1a42f52fc26f5a08d5cfc35855d3fda7d
 
 if [ "`uname -sm`" != "Linux x86_64" ] ; then
     echo "ERROR: openjfx-ftlc builds on x86-64 Linux, for that and for arm64 Linux"

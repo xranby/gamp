@@ -223,6 +223,13 @@ Following debug presets are defined in `CMakePresets.json`
   - run `scripts/build-preset.sh release-ftlc-arm64`, the result is in `dist/release-ftlc-linux-arm64-gcc`
   - needs no arm64 packages here; the arm64 machine needs `libsdl2-2.0-0`, `libgles2` and `libgl1`
 
+### Without X11 or Wayland
+On a Linux console `gamp` uses the whole display, with keyboard, mouse, touchpad and touchscreen.
+- log in on the console and start the program there: systemd's `logind` then grants the input devices, which otherwise only root and the group `input` may use
+- `Control-Alt-Backspace` closes the program, as `Control-C` does not reach the terminal meanwhile
+- `GAMP_POINTER=hidden` in the environment, or `gamp::set_pointer_visible(false)`, hides the mouse pointer, e.g. for a touchscreen; for OpenJFX `-Dgamp.pointer=false`
+- `GAMP_CONSOLE_DEBUG=1` tells which devices are used and what they report; the example `Input01` prints the events
+
 The build target `openjdk-ftlc` builds all of OpenJDK 25 with the `ftlc` submodule in the place of `gcc`: the VM, the native
 libraries, the launchers and the Java classes. The VM has `ftlc`'s code generator in it, and uses it as a JIT compiler for
 methods that compute.

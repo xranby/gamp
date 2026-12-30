@@ -37,6 +37,7 @@ set (gamp_COMMON_LIB_SRCS
 
   ${PROJECT_SOURCE_DIR}/src/gamp.cpp
   ${PROJECT_SOURCE_DIR}/src/gamp_av_base.cpp
+  ${PROJECT_SOURCE_DIR}/src/gamp_console.cpp
   ${PROJECT_SOURCE_DIR}/src/gamp_graph.cpp
   ${PROJECT_SOURCE_DIR}/src/gamp_sdl2.cpp
   ${PROJECT_SOURCE_DIR}/src/gamp_wt.cpp

@@ -9,6 +9,8 @@
  * you can obtain one at https://opensource.org/license/mit/.
  */
 
+#include "gamp_console.hpp"
+
 #include <cstdint>
 
 #include <jau/basic_types.hpp>
@@ -131,6 +133,10 @@ static void on_window_resized(Window* win, int wwidth, int wheight, const jau::f
     win->notifyWindowResize(when, window_size, surface_size);
 }
 
+bool gamp::is_pointer_visible() noexcept { return SDL_ENABLE == SDL_ShowCursor(SDL_QUERY); }
+
+void gamp::set_pointer_visible(bool v) noexcept { SDL_ShowCursor(v ? SDL_ENABLE : SDL_DISABLE); }
+
 static std::atomic_bool gfx_subsystem_init_called = false;
 static std::atomic_bool gfx_subsystem_init = false;
 static jau::fraction_timespec init_gfx_t0;
@@ -169,6 +175,7 @@ bool gamp::init_gfx_subsystem(const char* exe_path) {
         const jau::fraction_timespec td = jau_t1 - sdl_t1;
         jau_fprintf_td(stdout, "SDL Timer-Sync:     td: %s\n", td.toString().c_str());
     }
+    gamp::console::prepare();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {  // SDL_INIT_EVERYTHING
         jau_fprintf_td(stdout, "SDL: Error initializing VIDEO/EVENTS: %s\n", SDL_GetError());
         return false;
@@ -183,6 +190,10 @@ bool gamp::init_gfx_subsystem(const char* exe_path) {
         return false;
     }
 #endif
+    gamp::console::open();
+    if( const char* pointer = getenv("GAMP_POINTER"); pointer && 0 == strcmp(pointer, "hidden") ) {
+        set_pointer_visible(false);
+    }
     gfx_subsystem_init = true;
 
     return true;
@@ -373,6 +384,15 @@ static std::pair<VKeyCode, InputModifier> to_VKeyCode(SDL_Scancode scancode) {
     if (SDL_SCANCODE_0 == scancode) {
         return { VKeyCode::VK_0, InputModifier::none };
     }
+    if (SDL_SCANCODE_F1 <= scancode && scancode <= SDL_SCANCODE_F12) {
+        return { VKeyCode(*VKeyCode::VK_F1 + (scancode - SDL_SCANCODE_F1)), InputModifier::none};
+    }
+    if (SDL_SCANCODE_F13 <= scancode && scancode <= SDL_SCANCODE_F24) {
+        return { VKeyCode(*VKeyCode::VK_F13 + (scancode - SDL_SCANCODE_F13)), InputModifier::none};
+    }
+    if (SDL_SCANCODE_KP_1 <= scancode && scancode <= SDL_SCANCODE_KP_9) {
+        return { VKeyCode(*VKeyCode::VK_NUMPAD1 + (scancode - SDL_SCANCODE_KP_1)), InputModifier::none};
+    }
     switch (scancode) {
         case SDL_SCANCODE_ESCAPE:
             return { VKeyCode::VK_ESCAPE, InputModifier::none };
@@ -446,9 +466,49 @@ static std::pair<VKeyCode, InputModifier> to_VKeyCode(SDL_Scancode scancode) {
             return { VKeyCode::VK_PERIOD, InputModifier::none};
 
         case SDL_SCANCODE_SPACE:
-            [[fallthrough]];
+            return { VKeyCode::VK_SPACE, InputModifier::none};
         case SDL_SCANCODE_TAB:
             return { VKeyCode::VK_TAB, InputModifier::none};
+        case SDL_SCANCODE_DELETE:
+            return { VKeyCode::VK_DELETE, InputModifier::none};
+        case SDL_SCANCODE_INSERT:
+            return { VKeyCode::VK_INSERT, InputModifier::none};
+        case SDL_SCANCODE_HOME:
+            return { VKeyCode::VK_HOME, InputModifier::none};
+        case SDL_SCANCODE_END:
+            return { VKeyCode::VK_END, InputModifier::none};
+        case SDL_SCANCODE_PAGEUP:
+            return { VKeyCode::VK_PAGE_UP, InputModifier::none};
+        case SDL_SCANCODE_PAGEDOWN:
+            return { VKeyCode::VK_PAGE_DOWN, InputModifier::none};
+        case SDL_SCANCODE_EQUALS:
+            return { VKeyCode::VK_EQUALS, InputModifier::none};
+        case SDL_SCANCODE_APOSTROPHE:
+            return { VKeyCode::VK_QUOTE, InputModifier::none};
+        case SDL_SCANCODE_BACKSLASH:
+            [[fallthrough]];
+        case SDL_SCANCODE_NONUSBACKSLASH:
+            return { VKeyCode::VK_BACK_SLASH, InputModifier::none};
+        case SDL_SCANCODE_GRAVE:
+            return { VKeyCode::VK_BACK_QUOTE, InputModifier::none};
+        case SDL_SCANCODE_CAPSLOCK:
+            return { VKeyCode::VK_CAPS_LOCK, InputModifier::none};
+        case SDL_SCANCODE_NUMLOCKCLEAR:
+            return { VKeyCode::VK_NUM_LOCK, InputModifier::none};
+        case SDL_SCANCODE_SCROLLLOCK:
+            return { VKeyCode::VK_SCROLL_LOCK, InputModifier::none};
+        case SDL_SCANCODE_PRINTSCREEN:
+            return { VKeyCode::VK_PRINTSCREEN, InputModifier::none};
+        case SDL_SCANCODE_APPLICATION:
+            return { VKeyCode::VK_CONTEXT_MENU, InputModifier::none};
+        case SDL_SCANCODE_LGUI:
+            return { VKeyCode::VK_META, InputModifier::lmeta};
+        case SDL_SCANCODE_RGUI:
+            return { VKeyCode::VK_META, InputModifier::rmeta};
+        case SDL_SCANCODE_KP_0:
+            return { VKeyCode::VK_NUMPAD0, InputModifier::none};
+        case SDL_SCANCODE_KP_PERIOD:
+            return { VKeyCode::VK_DECIMAL, InputModifier::none};
 
         case SDL_SCANCODE_BACKSPACE:
             return { VKeyCode::VK_BACK_SPACE, InputModifier::none};
@@ -555,6 +615,7 @@ size_t gamp::handle_events() noexcept {
     }
     size_t event_count = 0;
     SDL_Event sdl_event;
+    gamp::console::poll();
 
     while (SDL_PollEvent(&sdl_event)) {
         ++event_count;
@@ -652,8 +713,12 @@ size_t gamp::handle_events() noexcept {
                     if( has_any(win->keyTracker().modifier(), InputModifier::shift) ) {
                         std::swap(rotX, rotY);
                     }
+                    int ypos = int((float)sdl_event.wheel.mouseY*devicePixelRatio.y);
+                    if( win->isPointerBLOriented() ) {
+                        ypos = win->surfaceSize().y - ypos - 1;
+                    }
                     win->notifyPointer(EVENT_POINTER_WHEEL, when, PointerType::mouse, (uint16_t)sdl_event.wheel.which,
-                                       jau::math::Vec2i((int)sdl_event.wheel.mouseX, (int)sdl_event.wheel.mouseY),
+                                       jau::math::Vec2i(int((float)sdl_event.wheel.mouseX*devicePixelRatio.x), ypos),
                                        /*clickCount=*/0,
                                        InputButton::none,
                                        jau::math::Vec3f(rotX, rotY, 0), /*rotationScale=*/0.0f);
@@ -719,6 +784,7 @@ void gamp::mainloop_void() noexcept {
 }
 
 void gamp::shutdown() noexcept {
+    gamp::console::close();
     const jau::fraction_timespec when = getElapsedMonotonicTime();
     for(const WindowSRef& win : *window_list.snapshot() ) {
         win->dispose(when);
