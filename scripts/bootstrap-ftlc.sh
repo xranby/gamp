@@ -49,6 +49,8 @@ fi
 cd $ftlcdir
 mkdir -p build/gen build/bin
 march=${FTLC_MARCH:+-march=$FTLC_MARCH}
+# ftlc is written for a signed char, which arm64 Linux does not have by itself.
+[ "`uname -m`" = aarch64 ] && march="$march -fsigned-char"
 
 # Whether $1 is an ftlc that can build here: not only starts, but compiles a program that runs.
 works() {
@@ -102,11 +104,11 @@ if ! $CXX --version >/dev/null 2>&1 ; then
 fi
 
 echo "bootstrap-ftlc: building with $CXX ($($CXX --version | head -1))"
-tools $CXX -O0
+tools $CXX -O0 $march
 
 # The one slow step. -O0 keeps it inside about 5 GB; -O1 wants more than a 7 GB machine has.
 echo "bootstrap-ftlc: stage0, with $CXX -- a few minutes, and the memory-hungry step"
-$CXX -std=c++23 -O0 -w -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage0
+$CXX -std=c++23 -O0 -w $march -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage0
 if stage1 build/stage0 ; then
     install
 fi
