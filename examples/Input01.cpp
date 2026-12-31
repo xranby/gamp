@@ -98,6 +98,10 @@ int main(int argc, char* argv[]) {
     win->addRenderListener(std::make_shared<Render>());
     printf("ready\n");
     fflush(stdout);
+#if defined(__EMSCRIPTEN__)
+    emscripten_set_main_loop(gamp::mainloop_void, 0, 1);
+#else
     while( gamp::mainloop_default() ) { }
+#endif
     return 0;
 }

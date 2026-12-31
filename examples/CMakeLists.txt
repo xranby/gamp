@@ -87,6 +87,54 @@ foreach( name ${BASENAMES_IDIOMATIC_TARGETS} )
     target_link_libraries(${target} ${${target}_LIBS})
 endforeach()
 
+# And each as a web page, by the ftlc that makes WebAssembly, in one pass as well: gamp, the example, what it stands on and
+# ../web, which is SDL2 and OpenGL ES for a page. That takes a second or two, and neither Emscripten nor clang.
+if(GAMP_EXAMPLES_ONE_PASS AND NOT CMAKE_CROSSCOMPILING)
+    option(GAMP_EXAMPLES_WEB "Compile each example for the web, too" ON)
+endif()
+if(GAMP_EXAMPLES_WEB)
+    set(FTLC_WASM ${PROJECT_SOURCE_DIR}/ftlc/build/cross/wasm32/ftlc)
+    set(WEB_DIR ${PROJECT_BINARY_DIR}/web)
+    set(WEB_SRC ${PROJECT_SOURCE_DIR}/web)
+    add_custom_command(OUTPUT ${FTLC_WASM}
+        COMMAND ${PROJECT_SOURCE_DIR}/scripts/bootstrap-ftlc-wasm.sh
+        COMMAND ${CMAKE_COMMAND} -E touch ${FTLC_WASM}
+        DEPENDS ${CMAKE_CXX_COMPILER} ${PROJECT_SOURCE_DIR}/scripts/bootstrap-ftlc-wasm.sh
+        COMMENT "Compiling the ftlc for WebAssembly" VERBATIM)
+    add_custom_target(ftlc-wasm DEPENDS ${FTLC_WASM})
+    get_target_property(WEB_TESS_SRCS glutess2 SOURCES)
+    get_target_property(WEB_TESS_INCLUDES glutess2 INCLUDE_DIRECTORIES)
+    list(REMOVE_ITEM WEB_TESS_INCLUDES /usr/include ${CMAKE_CXX_IMPLICIT_INCLUDE_DIRECTORIES})
+    list(TRANSFORM WEB_TESS_INCLUDES PREPEND "-I")
+    separate_arguments(WEB_FLAGS UNIX_COMMAND "${CMAKE_CXX_FLAGS_${ONE_PASS_CONFIG}}")
+    file(MAKE_DIRECTORY ${WEB_DIR})
+    foreach(name ${BASENAMES_IDIOMATIC_TARGETS})
+        set(page ${WEB_DIR}/${name})
+        set(tess "")
+        if(${name} IN_LIST TARGETS_USING_GLUTESS2)
+            set(tess ${WEB_TESS_INCLUDES} ${WEB_TESS_SRCS})
+        endif()
+        set(html ${CMAKE_CURRENT_SOURCE_DIR}/${name}.html)
+        if(NOT EXISTS ${html})
+            set(html ${CMAKE_CURRENT_SOURCE_DIR}/HTMLLauncher01.html)
+        endif()
+        # The native build has all warnings.
+        add_custom_command(OUTPUT ${page}.wasm
+            COMMAND ${FTLC_WASM} ${WEB_FLAGS} -w -Wl,-s -D__EMSCRIPTEN__ -include ${WEB_SRC}/include/ftlc_web.h -I${WEB_SRC}/include
+                    ${ONE_PASS_INCLUDES} -MMD -MF ${page}.d -MT ${page}.wasm
+                    ${CMAKE_CURRENT_SOURCE_DIR}/${name}.cpp ${WEB_SRC}/ftlc_web.cpp ${ONE_PASS_LIB_SRCS} ${tess} -o ${page}.wasm
+            DEPENDS ${name}.cpp ${WEB_SRC}/ftlc_web.cpp ${WEB_SRC}/include/ftlc_web.h ${ONE_PASS_LIB_SRCS} ${FTLC_WASM} ftlc-wasm
+            DEPFILE ${page}.d
+            COMMENT "Compiling ${name} for the web in one pass" VERBATIM)
+        add_custom_command(OUTPUT ${page}.js ${page}.html
+            COMMAND ${CMAKE_COMMAND} -DAPP_NAME=${name} -DHTML=${html} -DGLUE=${WEB_SRC}/ftlc_web.js -DRESOURCES=${PROJECT_SOURCE_DIR}/resources
+                    -DTO=${WEB_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/ftlc_web_page.cmake
+            DEPENDS ${html} ${WEB_SRC}/ftlc_web.js ${PROJECT_SOURCE_DIR}/cmake/ftlc_web_page.cmake VERBATIM)
+        add_custom_target(${name}-web ALL DEPENDS ${page}.wasm ${page}.js ${page}.html)
+    endforeach()
+    install(DIRECTORY ${WEB_DIR} DESTINATION ${CMAKE_INSTALL_DATADIR}/gamp PATTERN "*.d" EXCLUDE)
+endif()
+
 if(ONE_PASS_PROGRAMS)
     install(PROGRAMS ${ONE_PASS_PROGRAMS} DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
