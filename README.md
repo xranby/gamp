@@ -217,6 +217,11 @@ Following debug presets are defined in `CMakePresets.json`
   - compiler: `ftlc`, built from the submodule
   - compiles and links each example in one pass, together with the library's sources; `-DGAMP_EXAMPLES_ONE_PASS=OFF` for object files
   - to be run by `scripts/build-preset.sh`, which builds the compiler first
+  - makes each example a web page as well, in `build/release-ftlc/web`: WebAssembly by `ftlc` in one pass, without `emscripten` or `clang`.
+    To see them run `python3 -m http.server` there. `web/` is what gamp needs of SDL2 and OpenGL ES in a page; `-DGAMP_EXAMPLES_WEB=OFF`
+    leaves them out
+  - on a Core i7-5600U `NewYear2027` with all of gamp takes `ftlc` 2.1 seconds and `gcc` 84, and as a web page 1.9 and `emscripten` 116,
+    each at `-O3`, without `ccache`, and the latter two with 4 jobs
 - `release-ftlc-arm64`
   - inherits from `release-ftlc`
   - cross-builds the library and all examples for arm64 Linux, without tests
@@ -230,14 +235,17 @@ time the story begins again.
 - `D` lets a drop fall, whose wave shows the triangles and formulas behind the picture
 - `T` flies through a tunnel of letters, each ring twice as large as the next and as sharp, until it opens to valleys and hills about
   the lake, where its words can be read
-- `H` starts a tour: the history of gamp, how curves are drawn and shaded in 3D, and `ftlc` compiling formulas for the lights
+- `H` starts a tour: the history of gamp, how curves are drawn and shaded in 3D, and FTLC, the Faster Than Light Compiler,
+  compiling formulas for the lights
+- `M`, or the button that is there at the beginning and when the mouse moves, turns the sound off and on. All keys that are shown can be
+  clicked as well
 - `G` rolls the names of all who are to be thanked, and the free licenses of what they made, and animals, birds and greater beings come
   to be greeted
 - it finds out how much detail the computer and its memory have room for; `-detail 1` to `-detail 6` hold it
-- run `build/release-ftlc/examples/NewYear2027`; `-flow FILE` takes a formula of yours, and compiles it whenever the file is saved; `-nointro` begins at the pond, `-quiet` is without music
-- for the web: `emcmake cmake --preset release-wasm`, `cmake --build --preset release-wasm --target NewYear2027`, and a web server for
-  `NewYear2027.html`, `.js` and `.wasm` in `build/release-wasm/examples`. The `emscripten` of Debian and Ubuntu wants a cache that it may
-  write to: a copy of `/usr/share/emscripten/cache`, named by `EM_CACHE`, and `EM_FROZEN_CACHE=0`
+- run `build/release-ftlc/examples/NewYear2027`, or that of `gcc` or `clang`; `-flow FILE` takes a formula of yours, and compiles it whenever the file is saved; `-nointro` begins at the pond, `-quiet` is without music
+- for the web: `cmake --build --preset release-ftlc --target NewYear2027-web`, and then `python3 -m http.server` in `build/release-ftlc/web`
+  and `NewYear2027.html`. Or with `emscripten`: `emcmake cmake --preset release-wasm`, and the target `NewYear2027` of that preset. That of
+  Debian and Ubuntu wants a cache that it may write to: a copy of `/usr/share/emscripten/cache`, named by `EM_CACHE`, and `EM_FROZEN_CACHE=0`
 - the same for JavaFX, where the formula is typed in: `java --enable-native-access=ALL-UNNAMED -cp javafx-gamp.jar:test Main NewYear`
   in `dist/openjfx-ftlc`, which the build target `openjfx-ftlc` makes
 

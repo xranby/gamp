@@ -15,7 +15,8 @@
       button:hover, button:focus-visible { background: #59d9e044; outline: none; }
       button:disabled { opacity: .5; cursor: default; }
       a { color: #59d9e0; }
-      small { opacity: .75; }
+      small { opacity: .85; line-height: 2.2; }
+      kbd { font: inherit; color: #ffcc73; border: 1px solid #59d9e0; border-radius: .4em; padding: .1em .5em; margin-left: 1em; }
     </style>
   </head>
   <body>
@@ -24,7 +25,7 @@
       <h1>gamp</h1>
       <div id="status">A greeting for 2027 comes to you as WebAssembly&nbsp;...</div>
       <button id="enter" disabled>enter, with music</button>
-      <small>H history &middot; D what it really is &middot; T tunnel &middot; G greetings &middot; M music &middot; F whole display<br>
+      <small><kbd>H</kbd> history <kbd>D</kbd> what it really is <kbd>T</kbd> tunnel <kbd>G</kbd> greetings <kbd>M</kbd> music <kbd>F</kbd> whole display<br>
         <a href="https://jausoft.com/cgit/gamp.git/about/">gamp, by Jausoft</a>, free software under the MIT License</small>
     </div>
     <script>
