@@ -3674,9 +3674,10 @@ class Greeting : public RenderListener {
         }
         const float next = smooth(intro_jogamp, intro_jogamp + 0.9f, t), last_ = 1 - smooth(intro_from - 0.3f, intro_from + 0.5f, t);
         const float who = smooth(12.6f, 13.8f, t) * there * (1 - next), where = smooth(13.6f, 14.8f, t) * there * (1 - next);
-        write("created by", -0.16f, -0.30f, 0.055f, 0, white, 0.75f * who);
-        write("Jausoft", -0.17f, -0.46f + 0.02f * (1 - who), 0.165f, 0, gold, who, true);
-        write("Göthel Software", -0.16f, -0.56f, 0.062f, 0, white, 0.85f * where);
+        write("created by", -0.16f, -0.265f, 0.055f, 0, white, 0.75f * who);
+        write("Jausoft", -0.17f, -0.42f + 0.02f * (1 - who), 0.165f, 0, gold, who, true);
+        write("Sven Göthel", -0.16f, -0.53f, 0.090f, 0, white, where);
+        write("Göthel Software", -0.16f, -0.605f, 0.052f, 0, white, 0.8f * where);
         jausoft(-0.45f, -0.41f, 0.36f, there * (1 - next), std::clamp((t - 12.3f) / 2.6f, 0.0f, 1.0f));
 
         // Whose curves they are, and whom the greeting is from, and for whom

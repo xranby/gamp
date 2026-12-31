@@ -120,7 +120,7 @@ if(GAMP_EXAMPLES_WEB)
         endif()
         # The native build has all warnings.
         add_custom_command(OUTPUT ${page}.wasm
-            COMMAND ${FTLC_WASM} ${WEB_FLAGS} -w -Wl,-s -D__EMSCRIPTEN__ -include ${WEB_SRC}/include/ftlc_web.h -I${WEB_SRC}/include
+            COMMAND ${FTLC_WASM} ${WEB_FLAGS} -w -Wl,-s -fmacro-prefix-map=${PROJECT_SOURCE_DIR}/=/ -D__EMSCRIPTEN__ -include ${WEB_SRC}/include/ftlc_web.h -I${WEB_SRC}/include
                     ${ONE_PASS_INCLUDES} -MMD -MF ${page}.d -MT ${page}.wasm
                     ${CMAKE_CURRENT_SOURCE_DIR}/${name}.cpp ${WEB_SRC}/ftlc_web.cpp ${ONE_PASS_LIB_SRCS} ${tess} -o ${page}.wasm
             DEPENDS ${name}.cpp ${WEB_SRC}/ftlc_web.cpp ${WEB_SRC}/include/ftlc_web.h ${ONE_PASS_LIB_SRCS} ${FTLC_WASM} ftlc-wasm
@@ -132,6 +132,12 @@ if(GAMP_EXAMPLES_WEB)
             DEPENDS ${html} ${WEB_SRC}/ftlc_web.js ${PROJECT_SOURCE_DIR}/cmake/ftlc_web_page.cmake VERBATIM)
         add_custom_target(${name}-web ALL DEPENDS ${page}.wasm ${page}.js ${page}.html)
     endforeach()
+    configure_file(${WEB_SRC}/index.html ${WEB_DIR}/index.html COPYONLY)
+    # What the pages are made of, and under which licenses
+    configure_file(${PROJECT_SOURCE_DIR}/COPYING ${WEB_DIR}/licenses/gamp.txt COPYONLY)
+    configure_file(${PROJECT_SOURCE_DIR}/jaulib/COPYING ${WEB_DIR}/licenses/jaulib.txt COPYONLY)
+    configure_file(${PROJECT_SOURCE_DIR}/typecast2/COPYING ${WEB_DIR}/licenses/typecast2.txt COPYONLY)
+    configure_file(${PROJECT_SOURCE_DIR}/ftlc/LICENSE ${WEB_DIR}/licenses/ftlc.txt COPYONLY)
     install(DIRECTORY ${WEB_DIR} DESTINATION ${CMAKE_INSTALL_DATADIR}/gamp PATTERN "*.d" EXCLUDE)
 endif()
 

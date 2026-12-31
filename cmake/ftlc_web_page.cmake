@@ -12,10 +12,16 @@ foreach(name ${found})
     endif()
 endforeach()
 
+# Whoever gives a font to others gives its license, too.
+configure_file(${RESOURCES}/fonts/freefont/COPYING ${TO}/resources/fonts/freefont/COPYING COPYONLY)
+
 # A light typeface for the greeting, if this computer has it. Its license, the SIL Open Font License, allows that.
 set(lato /usr/share/fonts/truetype/lato/Lato-Light.ttf)
 if(APP_NAME STREQUAL NewYear2027 AND EXISTS ${lato})
     configure_file(${lato} ${TO}/resources/fonts/lato/Lato-Light.ttf COPYONLY)
+    if(EXISTS /usr/share/doc/fonts-lato/copyright)
+        configure_file(/usr/share/doc/fonts-lato/copyright ${TO}/resources/fonts/lato/OFL.txt COPYONLY)
+    endif()
     string(APPEND lines "  \"usr/share/fonts/truetype/lato/Lato-Light.ttf\": \"resources/fonts/lato/Lato-Light.ttf\",\n")
 endif()
 
