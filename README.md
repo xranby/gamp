@@ -239,6 +239,8 @@ time the story begins again.
   compiling formulas for the lights
 - its history has bubbles with pictures of the time. `V`, or a click, plays the film of a talk or runs a program of gamp in a page; elsewhere it opens
   a browser. [Who is named, and where all that is from](doc/NewYear2027-references.md)
+- in the last hour of the year, by the clock and time zone of the computer or of whoever visits the page, it counts down, and then there are
+  fireworks for an hour. `-newyear 20` tries it, as if it were 20 seconds until then, and `?-newyear&20` in a page
 - `M`, or the button that is there at the beginning and when the mouse moves, turns the sound off and on. All keys that are shown can be
   clicked as well
 - `G` rolls the names of all who are to be thanked, and the free licenses of what they made, and animals, birds and greater beings come
@@ -248,7 +250,7 @@ time the story begins again.
 - for the web: `cmake --build --preset release-ftlc --target NewYear2027-web`, and then `python3 -m http.server` in `build/release-ftlc/web`
   and `NewYear2027.html`. Or with `emscripten`: `emcmake cmake --preset release-wasm`, and the target `NewYear2027` of that preset. That of
   Debian and Ubuntu wants a cache that it may write to: a copy of `/usr/share/emscripten/cache`, named by `EM_CACHE`, and `EM_FROZEN_CACHE=0`
-- the same for JavaFX, where the formula is typed in: `java --enable-native-access=ALL-UNNAMED -cp javafx-gamp.jar:test Main NewYear`
+- the same for OpenJFX, where the formula is typed in: `java --enable-native-access=ALL-UNNAMED -cp javafx-gamp.jar:test Main NewYear`
   in `dist/openjfx-ftlc`, which the build target `openjfx-ftlc` makes
 
 ### Without X11 or Wayland

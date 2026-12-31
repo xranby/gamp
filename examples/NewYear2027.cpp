@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -927,6 +928,57 @@ uniform float alpha;
 void main() { gl_FragColor = vec4(1.0 - exp(-color * 1.4), 1.0) * alpha; }
 )";
 
+// Fireworks: a rocket that rises, and then its sparks. Each spark is there some times, a little later, and that is its trail.
+const char* const fire_vertex = R"(
+attribute vec4 point;       // three by chance, and how much later
+uniform mat4 view;
+uniform vec3 place, tint, tint2;
+uniform float mirror, pixels, alpha, age, kind, power;
+varying vec4 color;
+void main() {
+    float t = age - point.w * 0.24, late = 1.0 - point.w, seen;
+    vec3 p = place;
+    float size = 0.055;
+    if( t < 1.2 ) {
+        float up = clamp(t / 1.2, 0.0, 1.0);
+        p.y *= 1.0 - (1.0 - up) * (1.0 - up);
+        p.x += 0.10 * sin(t * 9.0) * (1.0 - up) + 0.05 * (point.x - 0.5) * point.w;
+        seen = step(point.x, 0.05) * step(0.0, t) * late * 0.8;
+        color = vec4(1.0, 0.80, 0.50, 0.0);
+    } else {
+        float q = t - 1.2, z = point.x * 2.0 - 1.0, a = point.y * 6.2832, life = kind > 2.5 ? 4.2 : 2.7, k = clamp(q / life, 0.0, 1.0);
+        vec3 way = vec3(sqrt(1.0 - z * z) * vec2(cos(a), sin(a)), z) * (0.80 + 0.25 * point.z);
+        if( kind > 0.5 && kind < 1.5 ) {
+            way = vec3(cos(a), 0.35 * sin(a) + 0.25 * cos(a), sin(a)) * (point.x < 0.3 ? 0.45 : 1.0);     // rings
+        } else if( kind > 1.5 && kind < 2.5 ) {
+            float s = sin(a);                                                                               // a heart
+            way = vec3(16.0 * s * s * s, 13.0 * cos(a) - 5.0 * cos(2.0 * a) - 2.0 * cos(3.0 * a) - cos(4.0 * a), 0.0) / 17.0 * (0.92 + 0.08 * point.z);
+        }
+        // The air slows them, and then they fall.
+        p += way * power * (1.0 - exp(-q * 1.9)) - vec3(0.0, (kind > 2.5 ? 0.30 : 0.20) * q * q, 0.0);
+        seen = (0.12 + 1.15 * smoothstep(0.05, 0.55, q)) * (1.0 - k) * (1.0 - k * 0.6) * late * late * (0.75 + 0.25 * sin(q * 38.0 + point.z * 60.0) * smoothstep(0.45, 0.8, k));
+        color = vec4(mix(vec3(1.0, 0.97, 0.90), mix(tint, tint2, step(0.5, point.z) * smoothstep(0.2, 0.7, k)) * 1.1 - 0.06, smoothstep(0.0, 0.10, k)), 0.0);
+        size = 0.135 + 0.20 * exp(-q * 6.0);
+        if( point.w == 0.0 && point.y < 0.012 ) {
+            // A flash that lights the sky about it
+            p = place, seen = 0.55 * exp(-q * 3.2), size = 3.4 + 1.6 * q;
+            color = vec4(mix(vec3(1.0, 0.95, 0.85), tint, 0.65) * 0.42, 0.0);
+        }
+    }
+    color *= seen * alpha;
+    gl_Position = seen > 0.004 ? view * vec4(p.x, p.y * mirror, p.z, 1.0) : vec4(0.0, 0.0, 9.0, 1.0);
+    gl_PointSize = clamp(pixels * size * (0.45 + 0.55 * late) / max(gl_Position.w * 0.40, 0.3), 2.0, size > 1.0 ? 420.0 : 48.0);
+}
+)";
+const char* const fire_fragment = PRECISION R"(
+varying vec4 color;
+void main() {
+    vec2 p = gl_PointCoord * 2.0 - 1.0;
+    float d = max(0.0, 1.0 - dot(p, p));
+    gl_FragColor = color * (d * d * d * 1.7);
+}
+)";
+
 // A memory: a picture in a bubble
 const char* const bubble_vertex = R"(
 attribute vec4 point;
@@ -1422,7 +1474,7 @@ constexpr Moment moments[] = {
     {"25 January 2026", "2026", "Cobra MkIII", {"The ship of the game Elite, of 1984, flies", "again: by gamp's primitives.", ""}, "https://jausoft.com/projects/gamp/PrimitivesCobraMK3.html", "cobra", "Jausoft", "https://jausoft.com/Files/media/20260125-Gamp-CobraMK3-001.html"},
     {"20 December 2026", "Letters", "Letters", {"Typecast2 reads fonts for gamp's outlines.", "The letters of this sentence came that way.", ""}, "https://jausoft.com/cgit/typecast2.git/about/", nullptr, nullptr, nullptr},
     {"29 December 2026", "FTLC", "Faster Than Light Compiler", {"FTLC builds gamp as gcc and clang do, for PCs, the Pi and", "the web, and OpenJDK 25 with itself inside. It is made for", "rapid agentic workflow and iteration."}, "https://ftlc.sh/", nullptr, nullptr, nullptr},
-    {"30 December 2026", "JavaFX", "The circle closes", {"JavaFX runs on gamp: its windows, touch and text, on", "a desktop or on a bare Linux console. It took", "almost twenty years, and many friends."}, "https://github.com/xranby/jfx/tree/jfx25-gamp/tools/gamp", nullptr, nullptr, nullptr},
+    {"30 December 2026", "OpenJFX", "The circle closes", {"OpenJFX runs on gamp: its windows, touch and text, on", "a desktop or on a bare Linux console. It took", "almost twenty years, and many friends."}, "https://github.com/xranby/jfx/tree/jfx25-gamp/tools/gamp", nullptr, nullptr, nullptr},
     {"2027", "2027", "You are here", {"All that came before made this moment possible.", "What comes next is not written yet.", ""}, nullptr, nullptr, nullptr, nullptr},
 };
 constexpr int moment_count = int(std::size(moments));
@@ -1448,7 +1500,7 @@ constexpr PageText page_texts[pages] = {
     {"Grow a flower", {"One petal is four curves.", "The rest is turning and", "breathing."}, "petals", "outlines", 3, 34, 13},
     {"Compiled between two breaths", {}, "another formula", "compile again", 0, 5, 0},
     {"What it stands on", {}, "another layer", nullptr, 0, layer_count - 1, 0},
-    {"2027 lights, one year", {"There are exactly 2027 of them.", "Bring them together, and let", "them go again.", "", "The same curves draw JavaFX:", "java -cp javafx-gamp.jar:test", "    Main NewYear"}, "gather", nullptr, 0, 20, 14},
+    {"2027 lights, one year", {"There are exactly 2027 of them.", "Bring them together, and let", "them go again.", "", "The same curves draw OpenJFX:", "java -cp javafx-gamp.jar:test", "    Main NewYear"}, "gather", nullptr, 0, 20, 14},
     {"", {}, "faster and back", nullptr, 0, 0, 0},
 };
 
@@ -1529,6 +1581,7 @@ struct Options {
     float time = 0, knob = -1;
     int page = -1, detail = 0;
     float intro = -1, tunnel = -1;
+    float new_year = 1e9f;                  // as if it were so many seconds until then, for a test
     bool toggle = false, quiet = false, begin_at_pond = false;
 };
 
@@ -1547,7 +1600,8 @@ class Music {
     };
     Voice m_voices[56];
     std::minstd_rand m_noise{2027};
-    float m_now = 0, m_deep = 0, m_up = 0, m_bend = 1, m_sea[4] = {}, m_beat = 0, m_step = 0, m_plip = 10, m_plip_f = 600, m_crush = 0, m_wet = 0, m_hiss = 0, m_song = 0;
+    float m_now = 0, m_deep = 0, m_up = 0, m_bend = 1, m_sea[4] = {}, m_beat = 0, m_step = 0, m_plip = 10, m_plip_f = 600, m_crush = 0, m_wet = 0, m_hiss = 0, m_song = 0, m_boom = 0, m_low = 0, m_crackle = 0;
+    int m_booms = 0;
     int m_chord = -1, m_walk = 7, m_count = 0, m_drops = 0, m_comets = 0, m_touches = 0, m_run = 0;
     float m_run_wait = 0;
     // An echo in a large place: eight delays that feed each other
@@ -1724,6 +1778,14 @@ class Music {
             // Rain is brighter than the sea, and a cricket is three short tones.
             m_wet += (rain - m_wet) * 0.00003f;
             const float hiss = chance() * 2 - 1;
+            if( const int n = booms; n != m_booms ) {
+                m_booms = n;
+                m_boom = 1;
+            }
+            m_boom *= 0.99990f;
+            m_low += (hiss - m_low) * 0.012f;
+            m_crackle = chance() < 0.0012f * m_boom * (1 - m_boom) * 4 ? 1.0f : m_crackle * 0.985f;
+            dry_left += m_low * m_boom * m_boom * 0.85f + hiss * m_crackle * 0.030f, dry_right += m_low * m_boom * m_boom * 0.85f - hiss * m_crackle * 0.026f;
             m_hiss += (hiss - m_hiss) * 0.45f;
             dry_left += (hiss - m_hiss) * 0.030f * m_wet, dry_right += (m_hiss - hiss * 0.4f) * 0.035f * m_wet;
             m_song += dt;
@@ -1772,7 +1834,7 @@ class Music {
   public:
     // What the story tells it
     std::atomic<float> verse{0}, breath{0}, awake{0}, bare{0}, beats_a_minute{66}, rain{0}, crickets{0};
-    std::atomic<int> drops{0}, comets{0}, touches{0};
+    std::atomic<int> drops{0}, comets{0}, touches{0}, booms{0};
 
     Music() {
         for(int k = 0; k < 8; ++k) { m_delay[k].assign(size_t(lengths[k]), 0.0f); }
@@ -1834,7 +1896,7 @@ class Greeting : public RenderListener {
     Compiler m_compiler;
     Music m_music;
 
-    Program m_rain, m_bubble, m_hill, m_matter, m_fly, m_bird, m_curve, m_mirror, m_world, m_screen, m_light, m_star, m_side, m_leafy, m_solid, m_sheet, m_fish;
+    Program m_fire, m_rain, m_bubble, m_hill, m_matter, m_fly, m_bird, m_curve, m_mirror, m_world, m_screen, m_light, m_star, m_side, m_leafy, m_solid, m_sheet, m_fish;
     std::map<std::string, Mesh> m_texts;
     Mesh m_petal, m_petal_line, m_ring, m_disc, m_row, m_row_line, m_frame, m_letter, m_letter_edges, m_square, m_sheet_mesh, m_crane, m_umbrella, m_dragonfly, m_sheet_small, m_streak, m_hills, m_temple, m_robe, m_leg, m_hat, m_fan;
     enum Being { deer, fox, hare, heron, owl, turtle, bank, butterfly, being_count };
@@ -2106,7 +2168,7 @@ class Greeting : public RenderListener {
         m_driver = SDL_GetCurrentVideoDriver();
         m_driver = m_driver == "x11" ? "X11" : m_driver == "wayland" ? "Wayland" : m_driver == "KMSDRM" ? "the bare Linux console, by KMS"
                  : "no display at all: " + m_driver;
-        if( !m_curve.make(curve_vertex, curve_fragment) || !m_rain.make(rain_vertex, rain_fragment) || !m_bubble.make(bubble_vertex, bubble_fragment) || !m_hill.make(hill_vertex, hill_fragment) || !m_matter.make(solid_letter_vertex, solid_letter_fragment) || !m_bird.make(bird_vertex, bird_fragment) || !m_fly.make(bird_vertex, fly_fragment) || !m_mirror.make(quad_vertex, mirror_fragment) || !m_world.make(quad_vertex, world_fragment) ||
+        if( !m_curve.make(curve_vertex, curve_fragment) || !m_fire.make(fire_vertex, fire_fragment) || !m_rain.make(rain_vertex, rain_fragment) || !m_bubble.make(bubble_vertex, bubble_fragment) || !m_hill.make(hill_vertex, hill_fragment) || !m_matter.make(solid_letter_vertex, solid_letter_fragment) || !m_bird.make(bird_vertex, bird_fragment) || !m_fly.make(bird_vertex, fly_fragment) || !m_mirror.make(quad_vertex, mirror_fragment) || !m_world.make(quad_vertex, world_fragment) ||
             !m_screen.make(quad_vertex, screen_fragment) || !m_star.make(star_vertex, light_fragment) || !m_sheet.make(petal_vertex, petal_fragment) ||
             !m_solid.make(solid_vertex, solid_fragment) || !m_leafy.make(leaf_vertex, leaf_fragment) || !m_fish.make(fish_vertex, fish_fragment) ||
             !m_light.make(light_vertex, light_fragment) || !m_side.make(quad_vertex, side_fragment) ) {
@@ -2746,6 +2808,17 @@ class Greeting : public RenderListener {
     }
 
     static constexpr float tunnel_seconds = 38;
+    // New Year, by the clock and time zone of this computer. Seconds until then; below 0: since then
+    struct Rocket { float x, y, z, age, kind, power; Color tint, tint2; };
+    std::vector<Rocket> m_rockets;
+    GLuint m_sparks = 0;
+    double m_until = 1e9;
+    float m_asked = 1e9f, m_next_rocket = 0;
+    int m_new_year = 2027;
+    std::minstd_rand m_luck{2027};
+    float luck() { return float(m_luck() - 1) / float(std::minstd_rand::max()); }
+    static constexpr float party = 3600;    // so long there are fireworks
+    static constexpr int spark_count = 320, spark_trail = 7;
     float m_rest = 0;                       // where it will stand still
     GLuint m_rain_letters = 0;
     std::vector<GLsizei> m_rain_ends;       // of each letter
@@ -2852,6 +2925,7 @@ class Greeting : public RenderListener {
     void update(float dt) {
         m_time += dt;
         watch_memory(dt);
+        midnight(dt);
         m_sound = std::max(0.0f, m_sound - dt);
         m_page_time += dt;
         m_intro += dt;
@@ -3286,6 +3360,7 @@ class Greeting : public RenderListener {
         for(const int i : {0, 2}) { m_eye[i] *= down; }
         m_eye[1] = mix(m_eye[1], 1.55f, within);
         float turn = -about, pitch = mix(mix(std::atan2(0.86f + 0.10f * m_gather - high, close), -0.70f, within) + 0.47f * smooth(1.4f, 4.6f, m_intro) * (1 - smooth(intro_leaves - 0.5f, intro_seconds + 1.5f, m_intro)), mix(0.62f, 0.15f, smooth(0, 1, m_past)), up);
+        pitch += 0.19f * party_now() * (1 - up) * (1 - hills());
         // Among the hills one stands higher, and farther away.
         if( const float there = smooth(0, 1, hills()); there > 0 ) {
             const float aside = 1.3f * std::sin((m_tunnel - 9) * 0.16f);
@@ -3380,6 +3455,7 @@ class Greeting : public RenderListener {
             glEnable(GL_BLEND);
             cranes(in, dawn, -1);
             draw_lights(in, dawn, 0, -1, float(m_below.width) / float(m_width));
+            fireworks(in, dawn, -1, float(m_below.width) / float(m_width));
             glDisable(GL_BLEND);
         }
         glBindFramebuffer(GL_FRAMEBUFFER, m_scene.fbo);
@@ -3415,6 +3491,7 @@ class Greeting : public RenderListener {
         square();
         glEnable(GL_BLEND);
         draw_stars(in, dawn, 1, stars, 1);
+        fireworks(in, dawn, 1, 1);
         cranes(in, dawn, 1);
         m_triangles = 0;
         if( world > 0 ) {
@@ -3436,7 +3513,7 @@ class Greeting : public RenderListener {
         }
 
         use(m_curve);
-        const float calm = (1 - m_tour) * smooth(intro_leaves, intro_leaves + 1.5f, m_intro) * (1 - away());
+        const float calm = (1 - m_tour) * smooth(intro_leaves, intro_leaves + 1.5f, m_intro) * (1 - away()) * (1 - announced());
         temple(dawn, calm);
         tunnel();
         rain_in_the_air();
@@ -3458,6 +3535,7 @@ class Greeting : public RenderListener {
         const float hint = smooth(0, 2, m_hint) * calm * smooth(1, 4, m_time);
         caps({{"H", "history", VKeyCode::VK_H}, {"D", "what it really is", VKeyCode::VK_D}, {"T", "tunnel", VKeyCode::VK_T}, {"M", "music", VKeyCode::VK_M},
               {"F", "whole display", VKeyCode::VK_F}, {"G", "greetings", VKeyCode::VK_G}, {"I", "intro", VKeyCode::VK_I}}, -0.93f, hint);
+        count_down();
         sound_button();
     }
 
@@ -3857,6 +3935,128 @@ class Greeting : public RenderListener {
         return 0.42f * (r_ - 8.4f) * (1 + 0.16f * std::sin(a * 3 + 0.8f) + 0.10f * std::sin(a * 7 + r_ * 0.35f)) + 0.35f * std::sin(a * 5 + 0.52f * r_) * smooth(10, 16, r_)
                + (1.7f + 1.2f * std::sin(a * 4 + 1) + 0.7f * std::sin(a * 11 + r_ * 0.4f)) * smooth(21, 30, r_);
     }
+    /** What the clock says, and its year when that begins */
+    void ask_the_clock() {
+        if( m_options.new_year < 1e8f ) {
+            if( m_until > 1e8 ) { m_until = double(m_options.new_year); }
+            return;
+        }
+#if defined(__EMSCRIPTEN__)
+        m_until = emscripten_run_script_int("(() => { const now = new Date(), y = now.getFullYear(), since = now - new Date(y, 0, 1); return Math.round(since < 3.6e6 ? -since : Math.min(2e9, new Date(y + 1, 0, 1) - now)); })()") / 1000.0;
+        m_new_year = emscripten_run_script_int("new Date(Date.now() + 3.7e6).getFullYear()");
+#else
+        const auto now = std::chrono::system_clock::now();
+        const std::time_t seconds = std::chrono::system_clock::to_time_t(now);
+        const double part = std::chrono::duration<double>(now - std::chrono::system_clock::from_time_t(seconds)).count();
+        std::tm here{};
+        localtime_r(&seconds, &here);
+        std::tm first{};
+        first.tm_year = here.tm_year, first.tm_mday = 1, first.tm_isdst = -1;
+        const double since = std::difftime(seconds, std::mktime(&first)) + part;
+        std::tm next{};
+        next.tm_year = here.tm_year + 1, next.tm_mday = 1, next.tm_isdst = -1;
+        m_until = since < double(party) ? -since : std::difftime(std::mktime(&next), seconds) - part;
+        m_new_year = 1900 + here.tm_year + ( since < double(party) ? 0 : 1 );
+#endif
+    }
+    /** How much of the sky is for the fireworks: all at first, then as one breathes, and again all at the end of the hour */
+    float party_now() const {
+        const float e = -float(m_until);
+        return m_until > 0 || e > party ? 0 : std::max({1 - smooth(60, 120, e), 0.25f + 0.55f * smooth(0.1f, 0.9f, 0.5f + 0.5f * std::sin(e * 0.16f)), smooth(party - 60, party - 50, e)});
+    }
+    void midnight(float dt) {
+        const double before = m_until;
+        m_until -= double(dt);
+        m_asked += dt;
+        if( m_asked > 2 ) {
+            m_asked = 0;
+            ask_the_clock();
+        }
+        // Whatever one looks at, for this one goes out to the lake.
+        if( before > 15 && m_until <= 15 && m_until > -5 ) {
+            close_memory();
+            if( m_touring ) { tour(false); }
+            m_tunnel = 1000;
+            m_intro = std::max(m_intro, intro_leaves);
+        }
+        if( m_until <= 10.05 && m_until > -0.5 && std::floor(before) != std::floor(m_until) ) {
+            ++m_music.touches;
+        }
+        for(Rocket& r : m_rockets) {
+            if( r.age < 1.2f && r.age + dt >= 1.2f ) { ++m_music.booms; }
+            r.age += dt;
+        }
+        std::erase_if(m_rockets, [](const Rocket& r) { return r.age > 5.6f; });
+        const float much = party_now();
+        m_next_rocket -= dt;
+        if( much > 0 && m_next_rocket <= 0 && m_rockets.size() < ( m_detail > 2 ? 14U : 8U ) ) {
+            static constexpr Color tints[] = {gold, teal, rose, violet, {0.55f, 1, 0.45f}, {1, 0.45f, 0.30f}, {0.95f, 0.95f, 1}};
+            const float kind = luck();
+            m_rockets.push_back({(luck() * 2 - 1) * 11.5f, 3.4f + 3.6f * luck(), -15 - 9 * luck(), 0, kind < 0.50f ? 0.0f : kind < 0.70f ? 1.0f : kind < 0.82f ? 2.0f : 3.0f, 2.2f + 1.7f * luck(),
+                                 kind >= 0.70f && kind < 0.82f ? rose : kind >= 0.82f ? gold : tints[size_t(luck() * 6.99f)], tints[size_t(luck() * 6.99f)]});
+            m_next_rocket = ( 0.18f + 0.42f * luck() ) / std::max(0.12f, much);
+        }
+    }
+    void fireworks(float in, float dawn, float mirror, float scale) {
+        if( m_rockets.empty() ) {
+            return;
+        }
+        if( !m_sparks ) {
+            std::vector<float> data;
+            for(int i = 0; i < spark_count; ++i) {
+                const float a = luck(), b = luck(), c = luck();
+                for(int k = 0; k < spark_trail; ++k) { data.insert(data.end(), {a, b, c, float(k) / spark_trail}); }
+            }
+            glGenBuffers(1, &m_sparks);
+            glBindBuffer(GL_ARRAY_BUFFER, m_sparks);
+            glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(data.size() * sizeof(float)), data.data(), GL_STATIC_DRAW);
+        }
+        use(m_fire, in, dawn, mirror, ( mirror < 0 ? 0.65f : 1.0f ) * (1 - 0.6f * m_tour) * (1 - tunnelling()));
+        m_fire.set("pixels", m_unit * scale);
+        glBindBuffer(GL_ARRAY_BUFFER, m_sparks);
+        glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, 0, nullptr);
+        for(const Rocket& r : m_rockets) {
+            glUniform3f(m_fire["place"], r.x, r.y, r.z);
+            glUniform3f(m_fire["tint"], r.tint.r, r.tint.g, r.tint.b);
+            glUniform3f(m_fire["tint2"], r.tint2.r, r.tint2.g, r.tint2.b);
+            m_fire.set("age", r.age);
+            m_fire.set("kind", r.kind);
+            m_fire.set("power", r.power);
+            glDrawArrays(GL_POINTS, 0, spark_count * spark_trail * ( m_detail > 1 ? 10 : 6 ) / 10);
+        }
+    }
+    /** How much its large words are there */
+    float announced() const {
+        const float e = -float(m_until);
+        return m_until > 60.5 || e > party ? 0 : m_until > 0 ? smooth(60.5f, 59.5f, float(m_until)) : e < 40 ? 1 - smooth(30, 36, e) : 0.75f * smooth(0, 2, std::fmod(e, 240.0f)) * (1 - smooth(14, 18, std::fmod(e, 240.0f)));
+    }
+    void count_down() {
+        const std::string year = std::to_string(m_new_year);
+        if( m_until > 60 && m_until <= double(party) ) {
+            const int left = int(std::ceil(m_until));
+            char text_[64];
+            snprintf(text_, sizeof(text_), "%s  in  %d:%02d", year.c_str(), left / 60, left % 60);
+            write(text_, 0, 0.915f, 0.062f, 0.5f, gold, 0.85f);
+        }
+        const float much = announced();
+        if( much <= 0 ) {
+            return;
+        }
+        if( m_until > 0 ) {
+            // Each second comes forward and goes.
+            const float left = float(m_until), own = left - std::floor(left), size = ( left <= 10 ? 0.62f : 0.30f ) * (1 + 0.22f * own * own * own);
+            const std::string number = std::to_string(int(std::ceil(m_until)));
+            write(year, 0, 0.66f, 0.13f, 0.5f, gold, much);
+            write(number, 0.008f, 0.12f - 0.36f * size + 0.10f - 0.008f, size, 0.5f, {0.01f, 0.02f, 0.05f}, 0.6f * much, true);
+            write(number, 0, 0.12f - 0.36f * size + 0.10f, size, 0.5f, left <= 10 ? mix(gold, white, own) : white, much * (0.35f + 0.65f * smooth(0, 0.35f, own)), true);
+        } else {
+            const float grow = 1 + 0.06f * std::sin(m_time * 0.8f), come = smooth(0, 1.2f, -float(m_until));
+            write("Happy New Year", 0, 0.40f, 0.17f * come, 0.5f, white, much);
+            write(year, 0.008f, -0.027f, 0.46f * come * grow, 0.5f, {0.01f, 0.02f, 0.05f}, 0.6f * much, true);
+            write(year, 0, -0.020f, 0.46f * come * grow, 0.5f, gold, much, true);
+        }
+    }
+
     /** All letters of the greetings, each once, and by chance where it falls */
     void gather_rain() {
         std::minstd_rand random(2027);
@@ -4706,6 +4906,7 @@ int main(int argc, char* argv[]) // NOLINT(bugprone-exception-escape)
         else if( a == "-flow" ) { options.flow = v; }
         else if( a == "-time" ) { options.time = float(atof(v)); }
         else if( a == "-intro" ) { options.intro = float(atof(v)); }
+        else if( a == "-newyear" ) { options.new_year = float(atof(v)); }
         else if( a == "-tunnel" ) { options.tunnel = float(atof(v)); }
         else if( a == "-page" ) { options.page = atoi(v) - 1; }
         else if( a == "-detail" ) { options.detail = std::clamp(atoi(v), 1, 6); }
