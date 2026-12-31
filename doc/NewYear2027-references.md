@@ -21,6 +21,23 @@ The greeting names people only as public sources do. If you are one of them and 
 | Steve White, Primož Peterlin | GNU FreeFont | https://svn.savannah.gnu.org/viewvc/freefont/trunk/freefont/AUTHORS?view=markup |
 | Alon Zakai | Emscripten | https://github.com/emscripten-core/emscripten/blob/main/AUTHORS |
 
+## The history
+
 The history is from [JOGL's README](https://github.com/JogAmp/jogl/blob/master/README.md#jogamp-history--milestones), the
-[talks at SIGGRAPH and FOSDEM](https://jogamp.org/doc/) and [Sven Göthel's blog](https://jausoft.com/blog/category/computer-stuff/). JogAmp's logo and
-its talks are by [JogAmp.org](https://jogamp.org/) under the [Creative Commons Attribution 3.0 License](https://creativecommons.org/licenses/by/3.0/).
+[talks at SIGGRAPH and FOSDEM](https://jogamp.org/doc/) and [Sven Göthel's blog](https://jausoft.com/blog/category/computer-stuff/). Each year has
+its link. JogAmp's logo and its talks are by [JogAmp.org](https://jogamp.org/) under the
+[Creative Commons Attribution 3.0 License](https://creativecommons.org/licenses/by/3.0/).
+
+The pictures in the bubbles, `resources/demos/images/newyear2027`, are made smaller, with a margin and fewer colors:
+
+| Picture | From |
+|---|---|
+| love | [FOSDEM 2013](https://jogamp.org/doc/fosdem2013/), slide 11 |
+| jigong | [FOSDEM 2014](https://jogamp.org/doc/fosdem2014/), slide 1 |
+| siggraph | [SIGGRAPH 2013](https://jogamp.org/doc/siggraph2013/), slide 79 |
+| newt, years, curves, media, tree | [SIGGRAPH 2014](https://jogamp.org/doc/siggraph2014/), slides 38, 8, 52, 51 and 9 |
+| gears | gamp's example `GearsES2` |
+| jogamp250, gamp, graph, sol, cobra | films by Jausoft: [JogAmp 2.5.0](https://jausoft.com/blog/2023/08/19/jogamp-2-5-0-released/), [gamp](https://jausoft.com/Files/media/20250305-GampIntro01.html), [GraphShapes01](https://jausoft.com/Files/media/20251102-Gamp-GraphShape01.html), [SolInSpace](https://jausoft.com/Files/media/20251113-Gamp-SolInSpace.html), [Cobra MkIII](https://jausoft.com/Files/media/20260125-Gamp-CobraMK3-001.html) |
+
+`web/films/20230818-JogAmp-2_5_0.mp4` is Jausoft's, who says of it: "Direct video URL, download and share". The films of the talks are played by
+YouTube, from Jausoft's channel, and only when somebody clicks.

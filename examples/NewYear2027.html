@@ -15,6 +15,11 @@
       button:hover, button:focus-visible { background: #59d9e044; outline: none; }
       button:disabled { opacity: .5; cursor: default; }
       a { color: #59d9e0; }
+      #film { position: fixed; left: 50%; top: 45%; width: min(90vw, calc(70vh * 16 / 9)); aspect-ratio: 16 / 9; transform: translate(-50%, -50%); border-radius: 2em; background: #03040d;
+        border: 2px solid #59d9e0; box-shadow: 0 0 60px #59d9e088, 0 0 160px #9e73ff66; animation: rise .7s ease-out; }
+      #film video, #film iframe { width: 100%; height: 100%; border: 0; border-radius: inherit; object-fit: contain; }
+      #film button { position: absolute; right: -.6em; top: -1em; padding: .1em .6em; background: #0a0d1e; font-size: 1.2em; }
+      @keyframes rise { from { transform: translate(25vw, -20vh) scale(.35); opacity: 0; border-radius: 50%; } }
       small { opacity: .85; line-height: 2.2; }
       kbd { font: inherit; color: #ffcc73; border: 1px solid #59d9e0; border-radius: .4em; padding: .1em .5em; margin-left: 1em; }
     </style>
@@ -29,6 +34,27 @@
         <a href="https://jausoft.com/cgit/gamp.git/about/">gamp, by Jausoft</a>, free software under the MIT License</small>
     </div>
     <script>
+      // The films in the history's bubbles. Nothing of them is asked for before somebody clicks.
+      window.memory = {
+        playing: false,
+        // Jausoft's server gives its films to its own pages only. But the programs they show are here, and one film may be shared.
+        here: { 'GraphShape01': 'example.html?GraphShapes01', 'SolInSpace': 'example.html?SolInSpace', 'CobraMK3-001': 'example.html?PrimitivesCobraMK3', 'JogAmp-2_5_0': 'films/20230818-JogAmp-2_5_0.mp4' },
+        own(url) { return Object.entries(this.here).find(([name]) => url.includes(name))?.[1]; },
+        // 0: elsewhere, 1: a film, 2: a program
+        kind(url) { const own = this.own(url); return own ? own.endsWith('.mp4') ? 1 : 2 : /youtube/.test(url) ? 1 : 0; },
+        open(url) {
+          this.close();
+          const box = document.createElement('div'), end = document.createElement('button'), id = /youtube\.com\/watch\?v=([\w-]+)/.exec(url), own = this.own(url), film = document.createElement(own?.endsWith('.mp4') ? 'video' : 'iframe');
+          box.id = 'film';
+          if (id) { film.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture'; film.allowFullscreen = true; film.referrerPolicy = 'strict-origin-when-cross-origin'; film.src = `https://www.youtube-nocookie.com/embed/${id[1]}?autoplay=1&rel=0`; }
+          else if (film.tagName === 'VIDEO') { film.controls = film.autoplay = film.playsInline = film.loop = true; film.src = own; }
+          else film.src = own;
+          film.title = 'A film from the history';
+          end.textContent = '\u00d7'; end.title = 'close'; end.onclick = () => this.close();
+          box.append(film, end); document.body.append(box); this.playing = true;
+        },
+        close() { document.getElementById('film')?.remove(); this.playing = false; canvas.focus(); }
+      };
       // The music may only begin when somebody has clicked: so all begins then.
       const canvas = document.getElementById('canvas'), door = document.getElementById('door'), enter = document.getElementById('enter'), words = document.getElementById('status');
       const say = text => { words.textContent = text; };

@@ -237,6 +237,8 @@ time the story begins again.
   the lake, where its words can be read
 - `H` starts a tour: the history of gamp, how curves are drawn and shaded in 3D, and FTLC, the Faster Than Light Compiler,
   compiling formulas for the lights
+- its history has bubbles with pictures of the time. `V`, or a click, plays the film of a talk or runs a program of gamp in a page; elsewhere it opens
+  a browser. [Who is named, and where all that is from](doc/NewYear2027-references.md)
 - `M`, or the button that is there at the beginning and when the mouse moves, turns the sound off and on. All keys that are shown can be
   clicked as well
 - `G` rolls the names of all who are to be thanked, and the free licenses of what they made, and animals, birds and greater beings come

@@ -19,8 +19,11 @@ typedef void (*em_callback_func)(void);
 void emscripten_set_main_loop(em_callback_func f, int fps, int infinite);
 void emscripten_cancel_main_loop(void);
 
-/** The value of some JavaScript */
+/** The value of some JavaScript, which says `return` */
 double ftlc_web_js(const char* code);
+/** Does what a script says, and has its value */
+void emscripten_run_script(const char* script);
+int emscripten_run_script_int(const char* script);
 
 #ifdef __cplusplus
 }

@@ -133,6 +133,9 @@ if(GAMP_EXAMPLES_WEB)
         add_custom_target(${name}-web ALL DEPENDS ${page}.wasm ${page}.js ${page}.html)
     endforeach()
     configure_file(${WEB_SRC}/index.html ${WEB_DIR}/index.html COPYONLY)
+    configure_file(${WEB_SRC}/example.html ${WEB_DIR}/example.html COPYONLY)
+    # By Jausoft: "Direct video URL, download and share", https://jausoft.com/blog/2023/08/19/jogamp-2-5-0-released/
+    configure_file(${WEB_SRC}/films/20230818-JogAmp-2_5_0.mp4 ${WEB_DIR}/films/20230818-JogAmp-2_5_0.mp4 COPYONLY)
     # What the pages are made of, and under which licenses
     configure_file(${PROJECT_SOURCE_DIR}/COPYING ${WEB_DIR}/licenses/gamp.txt COPYONLY)
     configure_file(${PROJECT_SOURCE_DIR}/jaulib/COPYING ${WEB_DIR}/licenses/jaulib.txt COPYONLY)

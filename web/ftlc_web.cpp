@@ -79,6 +79,8 @@ TO_PAGE(set_forced_fps) void set_forced_fps(int) noexcept;
 TO_PAGE(get_forced_fps) int get_forced_fps() noexcept;
 
 double ftlc_web_js(const char* code) { return page_run(code); }
+void emscripten_run_script(const char* script) { page_run(script); }
+int emscripten_run_script_int(const char* script) { return int(page_run(( std::string("return ") + script ).c_str())); }
 void emscripten_set_main_loop(em_callback_func f, int, int infinite) {
     each_picture = f;
     page_loop(1, infinite);
