@@ -211,7 +211,7 @@ namespace gamp::render::gl {
                 if( 0 <= multiTexCoordIndex ) {
                     return std::string(gca_MultiTexCoord).append(std::to_string(multiTexCoordIndex));
                 } else {
-                    return std::string(gca_MultiTexCoord).append(std::to_string(multiTexCoordIndex));
+                    return std::string(gca_MultiTexCoord);
                 }
             default: return "";
         }
