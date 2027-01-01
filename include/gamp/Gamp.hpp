@@ -63,7 +63,23 @@ namespace gamp {
     }
 
     bool is_gfx_subsystem_initialized() noexcept;
-    /** GFX Toolkit: Initialize the subsystem once. */
+    /**
+     * Whether the mouse pointer is seen, which is so by default.
+     *
+     * An application for a touchscreen has no use for it. The environment variable `GAMP_POINTER=hidden`
+     * hides it from the beginning, for any application. Movements are reported all the same.
+     */
+    bool is_pointer_visible() noexcept;
+    /** Shows or hides the mouse pointer, to be called by the thread that handles events, see is_pointer_visible(). */
+    void set_pointer_visible(bool v) noexcept;
+
+    /**
+     * GFX Toolkit: Initialize the subsystem once.
+     *
+     * On a Linux console, i.e. without X11 or Wayland, it uses the whole display. Keyboard, mouse, touchpad and touchscreen
+     * are then used directly if permitted, i.e. for root and the group `input`, or by systemd's logind for whoever has
+     * logged in on that console. Control-Alt-Backspace closes the application there.
+     */
     bool init_gfx_subsystem(const char* exe_path);
     /**
      * GFX Toolkit: Swap GPU back to front framebuffer of all windows using given fps, maintaining vertical monitor synchronization if possible. fps <= 0 implies automatic fps.

@@ -9,6 +9,8 @@
  * you can obtain one at https://opensource.org/license/mit/.
  */
 
+#include "gamp_console.hpp"
+
 #include <cmath>
 #include <cstdint>
 
@@ -144,6 +146,10 @@ static void on_window_resized(Window* win, int wwidth, int wheight, const jau::f
     win->notifyWindowResize(when, window_size, surface_size);
 }
 
+bool gamp::is_pointer_visible() noexcept { return SDL_ENABLE == SDL_ShowCursor(SDL_QUERY); }
+
+void gamp::set_pointer_visible(bool v) noexcept { SDL_ShowCursor(v ? SDL_ENABLE : SDL_DISABLE); }
+
 static std::atomic_bool gfx_subsystem_init_called = false;
 static std::atomic_bool gfx_subsystem_init = false;
 static jau::fraction_timespec init_gfx_t0;
@@ -182,6 +188,7 @@ bool gamp::init_gfx_subsystem(const char* exe_path) {
         const jau::fraction_timespec td = jau_t1 - sdl_t1;
         jau_fprintf_td(stdout, "SDL Timer-Sync:     td: %s\n", td.toString().c_str());
     }
+    gamp::console::prepare();
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {  // SDL_INIT_EVERYTHING
         jau_fprintf_td(stdout, "SDL: Error initializing VIDEO/EVENTS: %s\n", SDL_GetError());
         return false;
@@ -196,6 +203,10 @@ bool gamp::init_gfx_subsystem(const char* exe_path) {
         return false;
     }
 #endif
+    gamp::console::open();
+    if( const char* pointer = getenv("GAMP_POINTER"); pointer && 0 == strcmp(pointer, "hidden") ) {
+        set_pointer_visible(false);
+    }
     gfx_subsystem_init = true;
 
     return true;
@@ -617,6 +628,7 @@ size_t gamp::handle_events() noexcept {
     }
     size_t event_count = 0;
     SDL_Event sdl_event;
+    gamp::console::poll();
 
     while (SDL_PollEvent(&sdl_event)) {
         ++event_count;
@@ -785,6 +797,7 @@ void gamp::mainloop_void() noexcept {
 }
 
 void gamp::shutdown() noexcept {
+    gamp::console::close();
     const jau::fraction_timespec when = getElapsedMonotonicTime();
     for(const WindowSRef& win : *window_list.snapshot() ) {
         win->dispose(when);
