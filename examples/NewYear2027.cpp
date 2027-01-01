@@ -331,6 +331,67 @@ std::vector<Point> logo(const char* s, float one, float middle_x, float middle_y
     return points;
 }
 
+struct LogoPart { const char* from; float one, x, y; };
+const LogoPart logo_parts[] = {
+    {logos::jogamp_dark, 1000, 3915, 793}, {logos::jogamp_light, 1000, 3915, 793},
+    {logos::jausoft_bar, 9440, 4720, 4720}, {logos::jausoft_letters, 9440, 4720, 4720}, {logos::jausoft_hand, 9440, 4720, 4720},
+};
+
+/**
+ * The triangles of all logos. To find them takes a modest computer half a minute, so they are kept in a file: for each logo
+ * what it was made of, how many corners there are, and their x and y. All its lines are straight. -logos FILE writes it.
+ */
+class Logos {
+    std::vector<std::vector<Point>> m_parts;
+
+    static uint32_t mark(const LogoPart& part) {
+        uint32_t h = 2166136261U;
+        for(const char* c = part.from; *c; ++c) { h = ( h ^ static_cast<unsigned char>(*c) ) * 16777619U; }
+        return h ^ uint32_t(part.one + part.x + part.y);
+    }
+    bool read(const std::string& file) {
+        std::ifstream in(file, std::ios::binary);
+        for(const LogoPart& part : logo_parts) {
+            uint32_t head[2] = {0, 0};
+            if( !in.read(reinterpret_cast<char*>(head), sizeof(head)) || head[0] != mark(part) || head[1] > 1000000 ) {  // NOLINT
+                return false;
+            }
+            std::vector<float> xy(size_t(head[1]) * 2);
+            if( !in.read(reinterpret_cast<char*>(xy.data()), std::streamsize(xy.size() * sizeof(float))) ) {  // NOLINT
+                return false;
+            }
+            std::vector<Point>& points = m_parts.emplace_back();
+            for(size_t i = 0; i < xy.size(); i += 2) { points.push_back({xy[i], xy[i + 1], 0, 0}); }
+        }
+        return true;
+    }
+
+  public:
+    explicit Logos(const std::string& file) {
+        if( file.empty() || !read(file) ) {
+            m_parts.clear();
+            for(const LogoPart& part : logo_parts) { m_parts.push_back(logo(part.from, part.one, part.x, part.y)); }
+        }
+    }
+    const std::vector<Point>& operator[](size_t i) const { return m_parts[i]; }
+    bool write(const std::string& file) const {
+        std::ofstream out(file, std::ios::binary);
+        for(size_t i = 0; i < m_parts.size(); ++i) {
+            const uint32_t head[2] = {mark(logo_parts[i]), uint32_t(m_parts[i].size())};
+            out.write(reinterpret_cast<const char*>(head), sizeof(head));  // NOLINT
+            for(const Point& q : m_parts[i]) {
+                if( q.u != 0 || q.v != 0 ) {
+                    fprintf(stderr, "a logo with curves\n");
+                    return false;
+                }
+                const float xy[2] = {q.x, q.y};
+                out.write(reinterpret_cast<const char*>(xy), sizeof(xy));  // NOLINT
+            }
+        }
+        return bool(out.flush());
+    }
+};
+
 //
 // Formulas for the lights, for ftlc
 //
@@ -2227,12 +2288,10 @@ class Greeting : public RenderListener {
         m_hat = filled({{{-0.95f, 0, true}, {0.95f, 0, true}, {1.05f, 0.75f, false}, {0.62f, 1.05f, true}, {0.25f, 1.30f, false}, {-0.10f, 0.98f, true}, {-1.05f, 0.95f, false}}});
         m_fan = filled({{{-0.09f, -0.75f, true}, {0.09f, -0.75f, true}, {0.10f, 0, true}, {0.95f, 0.10f, false}, {0.86f, 0.62f, true}, {0.62f, 0.55f, true}, {0.52f, 1.02f, true}, {0.16f, 1.22f, false},
                           {-0.20f, 1.08f, true}, {-0.26f, 0.80f, true}, {-0.48f, 0.98f, true}, {-0.95f, 0.75f, false}, {-0.88f, 0.38f, true}, {-0.80f, 0.05f, false}, {-0.10f, 0, true}}});
-        const auto pieces = [](Pieces& to, const char* from, float one, float x, float y) { to.points = logo(from, one, x, y); to.whole = mesh(to.points); };
-        pieces(m_jogamp[0], logos::jogamp_dark, 1000, 3915, 793);
-        pieces(m_jogamp[1], logos::jogamp_light, 1000, 3915, 793);
-        pieces(m_jausoft[0], logos::jausoft_bar, 9440, 4720, 4720);
-        pieces(m_jausoft[1], logos::jausoft_letters, 9440, 4720, 4720);
-        pieces(m_jausoft[2], logos::jausoft_hand, 9440, 4720, 4720);
+        const Logos ready(gamp::resolve_asset("demos/images/newyear2027/logos.bin"));
+        const auto pieces = [&ready](Pieces& to, size_t part) { to.points = ready[part]; to.whole = mesh(to.points); };
+        for(size_t i = 0; i < 2; ++i) { pieces(m_jogamp[i], i); }
+        for(size_t i = 0; i < 3; ++i) { pieces(m_jausoft[i], 2 + i); }
         m_card = filled({fine(rounded(1.16f, 1.10f, 0.10f, false), 4)});
         glGenBuffers(1, &m_moving);
         if( m_options.detail ) {
@@ -2466,6 +2525,38 @@ class Greeting : public RenderListener {
     }
 
     struct Place { float x, y; };
+    /** Finds the nearest of many places without looking at all of them, which takes a modest computer many seconds */
+    class Grid {
+        static constexpr int side = 96;
+        static constexpr float cell = 0.05f;
+        std::vector<std::vector<Place>> m_cells = std::vector<std::vector<Place>>(size_t(side) * side);
+        size_t m_count = 0;
+        static int at(float v) { return std::clamp(int(std::floor(v / cell)) + side / 2, 0, side - 1); }
+      public:
+        void add(const Place& p) { m_cells[size_t(at(p.y)) * side + size_t(at(p.x))].push_back(p); ++m_count; }
+        /** The square of the distance to the nearest */
+        float near(const Place& p) const {
+            float near = 1e9f;
+            const int cx = at(p.x), cy = at(p.y);
+            for(int ring = 0; ring < side && m_count > 0; ++ring) {
+                // All in this ring of cells and beyond it are at least this far.
+                const float least = float(ring - 1) * cell;
+                if( ring > 0 && least * least >= near ) {
+                    break;
+                }
+                for(int y = std::max(0, cy - ring); y <= std::min(side - 1, cy + ring); ++y) {
+                    const bool edge = y == cy - ring || y == cy + ring;
+                    for(int x = cx - ring; x <= cx + ring; x += edge || ring == 0 ? 1 : 2 * ring) {
+                        if( x < 0 || x >= side ) {
+                            continue;
+                        }
+                        for(const Place& g : m_cells[size_t(y) * side + size_t(x)]) { near = std::min(near, (g.x - p.x) * (g.x - p.x) + (g.y - p.y) * (g.y - p.y)); }
+                    }
+                }
+            }
+            return near;
+        }
+    };
     /** As many places in what is written as there are lights, from left to right */
     static std::vector<Place> places(const std::vector<Point>& number, float width, std::minstd_rand& random) {
         const float size = width > 0 ? 2.3f / width : 1;
@@ -2478,6 +2569,7 @@ class Greeting : public RenderListener {
         }
         const auto any = [&random] { return float(random() - 1) / float(std::minstd_rand::max()); };
         std::vector<Place> goals;
+        Grid grid;
         while( goals.size() < lights ) {
             // Of some places the one that is farthest from all others.
             Place best{0, 0};
@@ -2496,13 +2588,13 @@ class Greeting : public RenderListener {
                 }
                 ++tries;
                 const Place p{(at(&Point::x) - width / 2) * size, (at(&Point::y) - 0.36f) * size};
-                float near = 1e9f;
-                for(const Place& g : goals) { near = std::min(near, (g.x - p.x) * (g.x - p.x) + (g.y - p.y) * (g.y - p.y)); }
+                const float near = grid.near(p);
                 if( near > far ) {
                     far = near, best = p;
                 }
             }
             goals.push_back(best);
+            grid.add(best);
         }
         std::sort(goals.begin(), goals.end(), [](const Place& a, const Place& b) { return a.x < b.x; });
         return goals;
@@ -4903,6 +4995,7 @@ int main(int argc, char* argv[]) // NOLINT(bugprone-exception-escape)
         else if( a == "-height" ) { height = atoi(v), sized = true; }
         else if( a == "-fps" ) { gamp::set_gpu_forced_fps(atoi(v)); }
         else if( a == "-shot" ) { options.shot = v; }
+        else if( a == "-logos" ) { return Logos("").write(v) ? 0 : 1; }
         else if( a == "-flow" ) { options.flow = v; }
         else if( a == "-time" ) { options.time = float(atof(v)); }
         else if( a == "-intro" ) { options.intro = float(atof(v)); }
