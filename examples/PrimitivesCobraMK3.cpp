@@ -669,10 +669,11 @@ namespace {
                 ShapeRef frontShape = Shape::createShared(m_renderer);
                 m_shapes.push_back(frontShape);
                 std::vector<OutlineShape>& oshapes = frontShape->outlineShapes();
-                for(OutlineShape& o : oshapes){
-                    Glyph03FreeMonoRegular_M::addShapeToRegion(o);
+                const size_t frontCount = oshapes.size(); // push_back below invalidates iterator
+                for(size_t i = 0; i < frontCount; ++i){
+                    Glyph03FreeMonoRegular_M::addShapeToRegion(oshapes[i]);
 
-                    OutlineShape back = o.flipFace(); // -dz);
+                    OutlineShape back = oshapes[i].flipFace(); // -dz);
                     oshapes.push_back(back);
                 }
                 frontShape->update(gl);
