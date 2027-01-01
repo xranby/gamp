@@ -373,6 +373,15 @@ static std::pair<VKeyCode, InputModifier> to_VKeyCode(SDL_Scancode scancode) {
     if (SDL_SCANCODE_0 == scancode) {
         return { VKeyCode::VK_0, InputModifier::none };
     }
+    if (SDL_SCANCODE_F1 <= scancode && scancode <= SDL_SCANCODE_F12) {
+        return { VKeyCode(*VKeyCode::VK_F1 + (scancode - SDL_SCANCODE_F1)), InputModifier::none};
+    }
+    if (SDL_SCANCODE_F13 <= scancode && scancode <= SDL_SCANCODE_F24) {
+        return { VKeyCode(*VKeyCode::VK_F13 + (scancode - SDL_SCANCODE_F13)), InputModifier::none};
+    }
+    if (SDL_SCANCODE_KP_1 <= scancode && scancode <= SDL_SCANCODE_KP_9) {
+        return { VKeyCode(*VKeyCode::VK_NUMPAD1 + (scancode - SDL_SCANCODE_KP_1)), InputModifier::none};
+    }
     switch (scancode) {
         case SDL_SCANCODE_ESCAPE:
             return { VKeyCode::VK_ESCAPE, InputModifier::none };
@@ -446,9 +455,49 @@ static std::pair<VKeyCode, InputModifier> to_VKeyCode(SDL_Scancode scancode) {
             return { VKeyCode::VK_PERIOD, InputModifier::none};
 
         case SDL_SCANCODE_SPACE:
-            [[fallthrough]];
+            return { VKeyCode::VK_SPACE, InputModifier::none};
         case SDL_SCANCODE_TAB:
             return { VKeyCode::VK_TAB, InputModifier::none};
+        case SDL_SCANCODE_DELETE:
+            return { VKeyCode::VK_DELETE, InputModifier::none};
+        case SDL_SCANCODE_INSERT:
+            return { VKeyCode::VK_INSERT, InputModifier::none};
+        case SDL_SCANCODE_HOME:
+            return { VKeyCode::VK_HOME, InputModifier::none};
+        case SDL_SCANCODE_END:
+            return { VKeyCode::VK_END, InputModifier::none};
+        case SDL_SCANCODE_PAGEUP:
+            return { VKeyCode::VK_PAGE_UP, InputModifier::none};
+        case SDL_SCANCODE_PAGEDOWN:
+            return { VKeyCode::VK_PAGE_DOWN, InputModifier::none};
+        case SDL_SCANCODE_EQUALS:
+            return { VKeyCode::VK_EQUALS, InputModifier::none};
+        case SDL_SCANCODE_APOSTROPHE:
+            return { VKeyCode::VK_QUOTE, InputModifier::none};
+        case SDL_SCANCODE_BACKSLASH:
+            [[fallthrough]];
+        case SDL_SCANCODE_NONUSBACKSLASH:
+            return { VKeyCode::VK_BACK_SLASH, InputModifier::none};
+        case SDL_SCANCODE_GRAVE:
+            return { VKeyCode::VK_BACK_QUOTE, InputModifier::none};
+        case SDL_SCANCODE_CAPSLOCK:
+            return { VKeyCode::VK_CAPS_LOCK, InputModifier::none};
+        case SDL_SCANCODE_NUMLOCKCLEAR:
+            return { VKeyCode::VK_NUM_LOCK, InputModifier::none};
+        case SDL_SCANCODE_SCROLLLOCK:
+            return { VKeyCode::VK_SCROLL_LOCK, InputModifier::none};
+        case SDL_SCANCODE_PRINTSCREEN:
+            return { VKeyCode::VK_PRINTSCREEN, InputModifier::none};
+        case SDL_SCANCODE_APPLICATION:
+            return { VKeyCode::VK_CONTEXT_MENU, InputModifier::none};
+        case SDL_SCANCODE_LGUI:
+            return { VKeyCode::VK_META, InputModifier::lmeta};
+        case SDL_SCANCODE_RGUI:
+            return { VKeyCode::VK_META, InputModifier::rmeta};
+        case SDL_SCANCODE_KP_0:
+            return { VKeyCode::VK_NUMPAD0, InputModifier::none};
+        case SDL_SCANCODE_KP_PERIOD:
+            return { VKeyCode::VK_DECIMAL, InputModifier::none};
 
         case SDL_SCANCODE_BACKSPACE:
             return { VKeyCode::VK_BACK_SPACE, InputModifier::none};
