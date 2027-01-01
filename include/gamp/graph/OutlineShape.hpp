@@ -734,6 +734,8 @@ namespace gamp::graph {
          * Loop until overlap array is empty. (check only in first pass)
          */
         void checkOverlaps();
+        /** Subdivides each curve whose triangle overlaps that of another one, neighbors included, or a straight line. Returns whether there was any. */
+        bool subdivideOverlaps();
         Vertex* checkTriOverlaps0(const Vertex& a, const Vertex& b, const Vertex& c);
         void cleanupOutlines();
         uint32_t generateVertexIds();

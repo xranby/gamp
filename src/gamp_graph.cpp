@@ -9,7 +9,10 @@
  * you can obtain one at https://opensource.org/license/mit/.
  */
 
+#include <algorithm>
+#include <cmath>
 #include <ctime>
+#include <limits>
 #include <jau/debug.hpp>
 #include <jau/environment.hpp>
 #include <jau/string_util.hpp>
@@ -91,6 +94,75 @@ void OutlineShape::subdivideTriangle(Outline& outline, const Vertex& a, Vertex& 
     m_addedVertexCount += 2;
 }
 
+namespace {
+    /** Whether the insides of triangles `t` and `u` have something in common, in 2D. To touch each other, as neighbors do, is not enough. A `u` without area is a line. */
+    bool overlaps2D(const Vec3f* const (&t)[3], const Vec3f* const (&u)[3]) noexcept {
+        for(int n = 0; n < 2; ++n) {
+            const Vec3f* const (&s)[3] = n ? u : t;
+            for(int i = 0; i < 3; ++i) {
+                const Vec3f &p = *s[i], &q = *s[(i+1)%3];
+                // Is there a gap between both along the normal of this edge?
+                const float nx = p.y - q.y, ny = q.x - p.x, len = std::sqrt(nx*nx + ny*ny);
+                if( len <= std::numeric_limits<float>::epsilon() ) { continue; }
+                float t0 = std::numeric_limits<float>::max(), t1 = -t0, u0 = t0, u1 = t1;
+                for(int k = 0; k < 3; ++k) {
+                    const float a = ( t[k]->x - p.x ) * nx + ( t[k]->y - p.y ) * ny, b = ( u[k]->x - p.x ) * nx + ( u[k]->y - p.y ) * ny;
+                    t0 = std::min(t0, a); t1 = std::max(t1, a);
+                    u0 = std::min(u0, b); u1 = std::max(u1, b);
+                }
+                const float eps = 1e-4f * ( std::max(t1, u1) - std::min(t0, u0) );
+                if( t1 <= u0 + eps || u1 <= t0 + eps ) { return false; }
+            }
+        }
+        return true;
+    }
+}
+
+bool OutlineShape::subdivideOverlaps() {
+    // The triangle of each curve, or the line between two vertices on the outline
+    struct Part { Outline* ol; size_type i; const Vec3f* v[3]; bool curve, split; };
+    std::vector<Part> parts;
+    bool curves = false;
+    for(Outline& ol : m_outlines) {
+        const size_type n = ol.vertexCount();
+        for(size_type i = 0; i < n; ++i) {
+            const Vertex& v = ol.vertex(i);
+            const Vertex& next = ol.vertex((i+1)%n);
+            if( !v.onCurve() ) {
+                parts.push_back({&ol, i, {&ol.vertex((i+n-1)%n).coord(), &v.coord(), &next.coord()}, true, false});
+                curves = true;
+            } else if( next.onCurve() && n > 1 ) {
+                parts.push_back({&ol, i, {&v.coord(), &next.coord(), &next.coord()}, false, false});
+            }
+        }
+    }
+    if( !curves ) {
+        return false;
+    }
+    bool res = false;
+    for(size_t k = 0; k < parts.size(); ++k) {
+        for(size_t l = k + 1; l < parts.size(); ++l) {
+            Part &a = parts[k], &b = parts[l];
+            if( ( a.curve && !( a.split && ( b.split || !b.curve ) ) && overlaps2D(a.v, b.v) ) ||
+                ( !a.curve && b.curve && !b.split && overlaps2D(b.v, a.v) ) ) {
+                a.split |= a.curve;
+                b.split |= b.curve;
+                res = true;
+            }
+        }
+    }
+    // From the last to the first, so that the others stay where they are.
+    for(size_t k = parts.size(); k-- > 0; ) {
+        if( parts[k].split ) {
+            Outline& ol = *parts[k].ol;
+            const size_type n = ol.vertexCount(), i = parts[k].i;
+            const Vertex prev = ol.vertex((i+n-1)%n), next = ol.vertex((i+1)%n);
+            subdivideTriangle(ol, prev, ol.vertex(i), next, i);
+        }
+    }
+    return res;
+}
+
 Vertex* OutlineShape::checkTriOverlaps0(const Vertex& a, const Vertex& b, const Vertex& c) {
     size_type count = outlineCount();
     for (size_type cc = 0; cc < count; ++cc) {
@@ -163,6 +235,10 @@ void OutlineShape::checkOverlaps() {
         }
         firstpass = false;
     } while( !overlaps.empty() );
+
+    // Neighbors share a vertex, and are left out above. Still they may overlap beyond it, and so may halves or straight lines.
+    // Two that leave their vertex in the same direction always do: hence not without end.
+    for(int pass = 0; pass < 5 && subdivideOverlaps(); ++pass) { }
 }
 
 void OutlineShape::cleanupOutlines() {
