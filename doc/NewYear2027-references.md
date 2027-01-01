@@ -6,9 +6,9 @@ The greeting names people only as public sources do. If you are one of them and 
 |---|---|---|
 | Sven Göthel, Svenson Han Göthel, Xerxes Rånby | gamp | commits of this repository, https://jausoft.com/cgit/gamp.git/log/ |
 | Rami Santina | the paper on NURBS curves | https://jausoft.com/cgit/gamp.git/plain/doc/gpunurbs2011/p70-santina.pdf |
-| Petre Eftime, Andrei Vasiliu, Tzafrir Poupko, Chuck Claunch, Vlad Kolotov, pierantoniomerlino | jaulib | its commits, https://jausoft.com/cgit/jaulib.git/log/ |
-| David Schweinsberg | Typecast | README of typecast2, https://jausoft.com/cgit/typecast2.git/about/ |
-| Julien Gouesse, Wade Walker, Harvey Harrison, Michael Bien, Mark Raynsford, Travis Bryson, Mathieu Féry, Dmitri Trembovetski, Gerard Ziemski | JogAmp | commits of https://github.com/JogAmp/jogl, gluegen, joal, jocl and jogl-demos |
+| Sven Göthel | jaulib | its commits, https://jausoft.com/cgit/jaulib.git/log/ |
+| David Schweinsberg, Sven Göthel | Typecast2 | its README, https://jausoft.com/cgit/typecast2.git/about/ |
+| Sven Göthel, Julien Gouesse, Wade Walker, Harvey Harrison, Michael Bien, Mark Raynsford, Travis Bryson, Mathieu Féry, Dmitri Trembovetski, Gerard Ziemski | JogAmp | commits of https://github.com/JogAmp/jogl, gluegen, joal, jocl and jogl-demos |
 | Kenneth Russell, Christopher Kline, Athomas Goldberg, Gregory Pierce, Dominik Ströhlein, Artur Biesiadowski, Nathan Parker Burg, Lilian Chamontin, Alban Cousinié, Pepijn Van Eeckhoudt, Rob Grzywinski, Yuri Vladimir Gushchin, Martin Pernollet, Emmanuel Puybaret, Alex Radeski, Daniel Rice, Kevin Rushforth, Christopher Campbell, James Walsh, Carsten Weisse | JogAmp | acknowledgments in JOGL's README, https://github.com/JogAmp/jogl/blob/master/README.md |
 | Alan Sambol, Erik Brayet, Jens Hohmuth | the talks | slides of SIGGRAPH 2013, https://jogamp.org/doc/siggraph2013/ |
 | Rysana | FTLC | https://github.com/rysana-os/ftlc |
@@ -20,6 +20,8 @@ The greeting names people only as public sources do. If you are one of them and 
 | Łukasz Dziedzic | Lato | copyright in the font, https://www.latofonts.com/ |
 | Steve White, Primož Peterlin | GNU FreeFont | https://svn.savannah.gnu.org/viewvc/freefont/trunk/freefont/AUTHORS?view=markup |
 | Alon Zakai | Emscripten | https://github.com/emscripten-core/emscripten/blob/main/AUTHORS |
+
+Sven Göthel implies © Göthel Software e.K., https://jausoft.com
 
 ## The history
 

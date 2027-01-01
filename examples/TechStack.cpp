@@ -734,9 +734,10 @@ constexpr Change changes[] = {
 };
 struct Thanks { const char* name; const char* license; const char* people; };
 constexpr Thanks all_thanks[] = {
-    {"gamp and jaulib", "MIT License", "Sven Göthel, Svenson Han Göthel, Xerxes Rånby"},
+    {"gamp", "MIT License", "Sven Göthel, Svenson Han Göthel, Xerxes Rånby"},
+    {"jaulib", "MIT License", "Sven Göthel"},
     {"Curves by the GPU", "a paper on NURBS", "Rami Santina"},
-    {"Typecast", "Apache License 2.0 or MIT License", "David Schweinsberg, Sven Göthel"},
+    {"Typecast2", "Apache License 2.0 or MIT License", "David Schweinsberg, Sven Göthel"},
     {"FTLC", "MIT License", "Rysana"},
     {"OpenJDK and OpenJFX", "GPL 2 with the Classpath Exception", "all who write, review and test them"},
     {"GCC, LLVM and Emscripten", "GPL 3, Apache License 2.0, MIT License", "Richard Stallman, Chris Lattner, Vikram Adve, Alon Zakai, and very many others"},
@@ -745,7 +746,7 @@ constexpr Thanks all_thanks[] = {
     {"Linux", "GPL 2", "Linus Torvalds and contributors"},
     {"Lato", "SIL Open Font License", "Łukasz Dziedzic"},
     {"Duke", "BSD License", "Joe Palrang"},
-    {"JogAmp", "where gamp comes from", "its community, since 2009"},
+    {"JogAmp", "where gamp comes from", "Sven Göthel and the community, since 2009"},
     {"This presentation", "MIT License", "Xerxes Rånby, with Claude"},
     {"and you", "", "for watching"},
 };
