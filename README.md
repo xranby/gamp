@@ -280,6 +280,8 @@ code compiled by the `ftlc` submodule. The result is one jar for the class path 
   `dist/openjfx-ftlc-linux-arm64`; `-DGAMP_OPENJFX_ARCH=amd64`, `aarch64` or `all` chooses for `openjfx-ftlc`
 - `-DGAMP_OPENJFX_ARM64_COMPILER=ON`, or `--compiler`, adds `ftlc` as an arm64 program, to compile with on the arm64 computer
 - `scripts/build-openjfx-ftlc.sh natives jar` does only the native code again, in seconds
+- OpenJFX applications can be compiled ahead of time by `ftlc`'s java plugin, without a JVM: to a program by `tools/gamp/aot/build.sh` in OpenJFX's
+  source, and to a web page by `tools/gamp/aot/web.sh`, which uses `web/` and `scripts/bootstrap-ftlc-wasm.sh --java` of `gamp`
 - on x86-64 Linux; needs a JDK 25 and for Gradle one of 17 to 24 (`openjdk-25-jdk`, `openjdk-21-jdk`), `pkg-config`, `libgtk-3-dev`, `libxtst-dev`,
   `libpango1.0-dev`, `libfreetype-dev`, `libsdl2-dev`, `libgles-dev`, `libegl-dev`, `libgl-dev`, `libx11-dev`; no arm64 packages
 - the arm64 computer needs Java 25, `libsdl2-2.0-0`, `libgles2`, `libegl1`, `libgbm1`, `libgl1-mesa-dri` and `libpangoft2-1.0-0`

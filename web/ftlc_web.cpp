@@ -29,6 +29,7 @@ GL(glDeleteBuffers) GL(glDeleteFramebuffers) GL(glDeleteProgram) GL(glDeleteRend
 GL(glDepthMask) GL(glDetachShader) GL(glDisable) GL(glDisableVertexAttribArray) GL(glDrawArrays) GL(glDrawElements) GL(glEnable)
 GL(glEnableVertexAttribArray) GL(glFinish) GL(glFlush) GL(glFramebufferRenderbuffer) GL(glFramebufferTexture2D) GL(glFrontFace) GL(glGenBuffers)
 GL(glGenFramebuffers) GL(glGenRenderbuffers) GL(glGenTextures) GL(glGenerateMipmap) GL(glGetAttribLocation) GL(glGetBooleanv) GL(glGetError)
+GL(glBlendEquationSeparate) GL(glUniform2i) GL(glUniform3i) GL(glUniform4i) GL(glGetFloatv) GL(glGetVertexAttribPointerv) GL(glIsEnabled)
 GL(glGetIntegerv) GL(glGetProgramInfoLog) GL(glGetProgramiv) GL(glGetShaderInfoLog) GL(glGetShaderiv) GL(glGetUniformBlockIndex)
 GL(glGetUniformLocation) GL(glGetVertexAttribiv) GL(glIsProgram) GL(glLineWidth) GL(glLinkProgram) GL(glPixelStorei) GL(glReadPixels)
 GL(glRenderbufferStorage) GL(glScissor) GL(glShaderSource) GL(glTexImage2D) GL(glTexParameteri) GL(glTexSubImage2D) GL(glUniform1f)
@@ -109,6 +110,9 @@ Uint32 buttons = 0;
 SDL_AudioSpec sound;
 std::string error_text;
 double begun = -1;
+bool typing = false;
+SDL_EventFilter event_filter = nullptr;
+void* event_filter_data = nullptr;
 }
 
 // Its clock begins here.
@@ -123,7 +127,14 @@ const char* SDL_GetError() { return error_text.c_str(); }
 SDL_bool SDL_SetHint(const char*, const char*) { return SDL_TRUE; }
 SDL_bool SDL_GetHintBoolean(const char*, SDL_bool otherwise) { return otherwise; }
 Uint32 SDL_GetTicks() { return begun < 0 ? 0 : Uint32(page_ticks() - begun); }
+#ifdef FTLC_JAVA
+// A program of ftlc's java plugin has stacks that the page can put aside, see plugins/java/ftlc_java.js there.
+void ftlc_java_sleep(double milliseconds);
+void ftlc_java_frame();
+void SDL_Delay(Uint32 ms) { ftlc_java_sleep(ms); }
+#else
 void SDL_Delay(Uint32) {}  // a page cannot wait
+#endif
 int SDL_GetCPUCount() { return 1; }
 int SDL_GetSystemRAM() { return page_memory(); }
 const char* SDL_GetCurrentVideoDriver() { return "web"; }
@@ -161,6 +172,9 @@ SDL_bool SDL_GetWindowWMInfo(SDL_Window*, SDL_SysWMinfo*) { return SDL_FALSE; }
 int SDL_GetWindowDisplayIndex(SDL_Window*) { return 0; }
 int SDL_GetDesktopDisplayMode(int, SDL_DisplayMode* mode) {
     *mode = {SDL_PIXELFORMAT_RGB888, window.width, window.height, 60, nullptr};
+    if( !there ) {  // what the page can have
+        mode->w = std::max(1, int(page_run("return innerWidth"))), mode->h = std::max(1, int(page_run("return innerHeight")));
+    }
     return 0;
 }
 int SDL_GetCurrentDisplayMode(int i, SDL_DisplayMode* mode) { return SDL_GetDesktopDisplayMode(i, mode); }
@@ -186,7 +200,12 @@ SDL_GLContext SDL_GL_CreateContext(SDL_Window* w) {
 void SDL_GL_DeleteContext(SDL_GLContext) {}
 int SDL_GL_MakeCurrent(SDL_Window*, SDL_GLContext) { return 0; }
 int SDL_GL_SetSwapInterval(int) { return 0; }
+#ifdef FTLC_JAVA
+FROM_PAGE(swap) void page_swap();
+void SDL_GL_SwapWindow(SDL_Window*) { page_swap(), ftlc_java_frame(); }
+#else
 void SDL_GL_SwapWindow(SDL_Window*) {}
+#endif
 void SDL_GL_GetDrawableSize(SDL_Window*, int* width, int* height) { *width = page_canvas_size(0), *height = page_canvas_size(1); }
 
 int SDL_ShowCursor(int how) {
@@ -208,7 +227,16 @@ Uint32 SDL_GetMouseState(int* x, int* y) {
 void SDL_WarpMouseInWindow(SDL_Window*, int, int) {}
 SDL_Window* SDL_GetMouseFocus() { return there ? &window : nullptr; }
 SDL_Window* SDL_GetKeyboardFocus() { return SDL_GetMouseFocus(); }
-SDL_bool SDL_IsTextInputActive() { return SDL_FALSE; }
+SDL_bool SDL_IsTextInputActive() { return typing ? SDL_TRUE : SDL_FALSE; }
+void SDL_StartTextInput() { typing = true; }
+void SDL_StopTextInput() { typing = false; }
+void SDL_SetEventFilter(SDL_EventFilter f, void* with) { event_filter = f, event_filter_data = with; }
+void SDL_SetWindowPosition(SDL_Window*, int, int) {}
+void SDL_SetWindowResizable(SDL_Window*, SDL_bool) {}
+void SDL_RestoreWindow(SDL_Window*) {}
+void SDL_MaximizeWindow(SDL_Window*) {}
+void SDL_HideWindow(SDL_Window*) {}
+int SDL_WaitEventTimeout(SDL_Event*, int) { return 0; }
 SDL_Keycode SDL_GetKeyFromScancode(SDL_Scancode s) {
     return s >= SDL_SCANCODE_A && s <= SDL_SCANCODE_Z ? SDL_Keycode('a' + s - SDL_SCANCODE_A) : s >= SDL_SCANCODE_1 && s <= SDL_SCANCODE_9 ? SDL_Keycode('1' + s - SDL_SCANCODE_1)
          : s == SDL_SCANCODE_0 ? SDLK_0 : s == SDL_SCANCODE_SPACE ? SDLK_SPACE : s == SDL_SCANCODE_RETURN ? SDLK_RETURN : s == SDL_SCANCODE_ESCAPE ? SDLK_ESCAPE : SDL_SCANCODE_TO_KEYCODE(s);
@@ -216,7 +244,7 @@ SDL_Keycode SDL_GetKeyFromScancode(SDL_Scancode s) {
 int SDL_PushEvent(SDL_Event*) { return 0; }
 
 int SDL_PollEvent(SDL_Event* to) {
-    enum { nothing, resized, moved, pressed, released, wheel, key_down, key_up, focus, visible };
+    enum { nothing, resized, moved, pressed, released, wheel, key_down, key_up, focus, visible, typed };
     double v[6] = {};
     const int kind = there ? page_event(v) : 0;
     if( nothing == kind ) {
@@ -262,6 +290,20 @@ int SDL_PollEvent(SDL_Event* to) {
             e.wheel.x = Sint32(v[2]), e.wheel.y = Sint32(v[3]);
             e.wheel.mouseX = int(v[0]), e.wheel.mouseY = int(v[1]);
             break;
+        case typed: {  // one character, as UTF-8
+            if( !typing ) {
+                return SDL_PollEvent(to);
+            }
+            e.text.type = SDL_TEXTINPUT;
+            e.text.windowID = 1;
+            const Uint32 c = Uint32(v[0]);
+            char* t = e.text.text;
+            if( c < 0x80 ) { *t = char(c); }
+            else if( c < 0x800 ) { t[0] = char(0xc0 | c >> 6), t[1] = char(0x80 | ( c & 63 )); }
+            else if( c < 0x10000 ) { t[0] = char(0xe0 | c >> 12), t[1] = char(0x80 | ( c >> 6 & 63 )), t[2] = char(0x80 | ( c & 63 )); }
+            else { t[0] = char(0xf0 | c >> 18), t[1] = char(0x80 | ( c >> 12 & 63 )), t[2] = char(0x80 | ( c >> 6 & 63 )), t[3] = char(0x80 | ( c & 63 )); }
+            break;
+        }
         default:
             e.key.type = key_down == kind ? SDL_KEYDOWN : SDL_KEYUP;
             e.key.windowID = 1;
@@ -273,6 +315,16 @@ int SDL_PollEvent(SDL_Event* to) {
             break;
     }
     e.common.timestamp = now;
+    if( event_filter ) {
+        if( resized == kind ) {
+            SDL_Event changed = e;
+            changed.window.event = SDL_WINDOWEVENT_SIZE_CHANGED;
+            event_filter(event_filter_data, &changed);
+        }
+        if( !event_filter(event_filter_data, &e) ) {
+            return SDL_PollEvent(to);
+        }
+    }
     *to = e;
     return 1;
 }

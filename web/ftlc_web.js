@@ -4,7 +4,7 @@
  * The page's half of ftlc_web.cpp: runs a WebAssembly module by ftlc with files, WebGL, keys, mouse, touch and sound.
  * cmake/ftlc_web_page.cmake writes this as NAME.js, with FTLC_FILES before it: which files the program finds, and where they are.
  * As Emscripten's it takes a global `Module` with canvas, arguments, noInitialRun, print, printErr, onRuntimeInitialized and
- * onAbort, and gives callMain(arguments).
+ * onAbort, and gives callMain(arguments). Module.density is how many pixels there are for one of the page's, if not the display's.
  */
 (() => {
   const M = globalThis.Module ??= {}, source = document.currentScript.src.replace(/\.js(\?.*)?$/, '');
@@ -62,9 +62,10 @@
     view.setUint32(got, all, true);
     return OK;
   };
+  const environment = () => Object.entries(M.environment ?? {}).map(([k, v]) => `${k}=${v}`);
   const wasi = {
     args_sizes_get: (n, bytes) => sizes(args, n, bytes), args_get: (at, bytes) => list(args, at, bytes),
-    environ_sizes_get: (n, bytes) => sizes([], n, bytes), environ_get: () => OK,
+    environ_sizes_get: (n, bytes) => sizes(environment(), n, bytes), environ_get: (at, bytes) => list(environment(), at, bytes),
     clock_time_get: (clock, _, at) => { fresh(); view.setBigUint64(at, now(clock), true); return OK; },
     clock_res_get: (_, at) => { fresh(); view.setBigUint64(at, 1000n, true); return OK; },
     random_get: (at, n) => { fresh(); for (let i = 0; i < n; i += 65536) crypto.getRandomValues(u8.subarray(at + i, at + Math.min(n, i + 65536))); return OK; },
@@ -105,6 +106,8 @@
     path_filestat_get: (dir, _, path, length, at) => { const base = open.get(dir), f = base && find(clean(base.path, text(path, length))); if (!f) return NOENT; stat(f, at); return OK; },
     path_readlink: () => INVAL,
   };
+  // A Java program by ftlc's plugin: its threads (ftlc_java.js comes before this then).
+  const java = globalThis.javaThreads?.(e => stopped(e));
   class Exit extends Error { constructor(code) { super('exit ' + code); this.code = code; } }
   class Unwind extends Error { }
 
@@ -114,14 +117,20 @@
   let gl = null, last = 1;
   const things = new Map(), id = o => { things.set(last, o); return last++; }, get = n => things.get(n) ?? null;
   const make = f => (n, at) => { for (let i = 0; i < n; i++) { const k = id(f()); fresh(); u32[(at >> 2) + i] = k; } };
-  const drop = f => (n, at) => { fresh(); for (let i = 0; i < n; i++) { const k = u32[(at >> 2) + i]; if (get(k)) { f(get(k)); things.delete(k); } } };
+  const drop = f => (n, at) => { fresh(); for (let i = 0; i < n; i++) { const k = u32[(at >> 2) + i]; if (get(k)) { f(get(k)); if (get(k) === bound) bound = null; things.delete(k); if (k === array) array = 0; } } kept.clear(); bound_textures.length = 0; };
   const spot = n => gl.program?.spots[n] ?? null;
   const floats = (at, n) => { fresh(); return f32.subarray(at >> 2, (at >> 2) + n); }, ints = (at, n) => { fresh(); return i32.subarray(at >> 2, (at >> 2) + n); };
   const info = (s, room, length, to) => { const n = put(s ?? '', to, room); if (length) i32[length >> 2] = n; };
+  // What is asked for again and again, as it was last set: to ask WebGL takes longer.
+  const kept = new Map(), able = new Map(), bound_textures = [];
+  let unit = 0, attributes_most = 0;
   const state = name => {
+    if (name === 0x8869) return [attributes_most ||= gl.getParameter(name)];
+    if (kept.has(name)) return kept.get(name);
+    if (name === 0x8069 && bound_textures[unit] !== undefined) return [bound_textures[unit]];
     const v = gl.getParameter(name);
     if (typeof v === 'number' || typeof v === 'boolean') return [Number(v)];
-    if (v === null) return [0];
+    if (v === null || v === back?.it) return [0];
     if (v.length !== undefined) return [...v].map(Number);
     for (const [k, o] of things) if (o === v) return [k];
     return [0];
@@ -130,24 +139,111 @@
     if (!at) return null;
     fresh();
     const short = type === 0x8363 || type === 0x8033 || type === 0x8034, parts = { 0x1906: 1, 0x1909: 1, 0x1903: 1, 0x190A: 2, 0x8227: 2, 0x1907: 3, 0x1908: 4 }[format] ?? 4;
-    const row = (width * (short ? 2 : parts * (type === 0x1406 ? 4 : 1)) + unpack - 1 & -unpack) * height;
+    const line = (rows.length || width) * (short ? 2 : parts * (type === 0x1406 ? 4 : 1)) + unpack - 1 & -unpack, row = line * (height + rows.skip) + (rows.pixels ? line : 0);
     return type === 0x1406 ? f32.subarray(at >> 2, at + row >> 2) : short ? new Uint16Array(u8.buffer, at, row >> 1) : u8.subarray(at, at + row);
   };
   let unpack = 4;
+  const rows = { length: 0, skip: 0, pixels: 0 };
+  // WebGL has no textures with blue first: this exchanges it with red.
+  const BGRA = 0x80E1, RGBA = 0x1908;
+  let turned = new Uint32Array(1 << 16);
+  const turn = bytes => {
+    if (!bytes) return null;
+    const n = bytes.length >> 2, from = bytes.byteOffset & 3 ? new Uint32Array(bytes.slice().buffer) : new Uint32Array(bytes.buffer, bytes.byteOffset, n);
+    if (turned.length < n) turned = new Uint32Array(n);
+    for (let i = 0; i < n; i++) { const v = from[i]; turned[i] = v & 0xff00ff00 | (v & 255) << 16 | v >>> 16 & 255; }
+    return new Uint8Array(turned.buffer, 0, n * 4);
+  };
+  // Vertices that are not in a buffer: OpenGL ES takes them from the program's memory when it draws, and WebGL has to have
+  // them in a buffer then. How many they are is known from the indices, so those are looked at when they come.
+  const own = new Map(), used = new Set(), size = type => type === 0x1406 || type === 0x1405 || type === 0x1404 ? 4 : type === 0x1402 || type === 0x1403 ? 2 : 1;
+  // That buffer is filled from its begin to its end, and then a new one takes its place: so the GPU need not wait.
+  const ROOM = 1 << 22;
+  let array = 0, elements = 0, stream = null, streamed = 0, room = ROOM, bound = null, gathered = new Uint8Array(1 << 16);
+  const bind_array = b => { if (b !== bound) gl.bindBuffer(0x8892, bound = b); };
+  const highest = (b, type, from, n) => {
+    const all = type === 0x1403 ? new Uint16Array(b.bytes.buffer, 0, b.bytes.length >> 1) : type === 0x1405 ? new Uint32Array(b.bytes.buffer, 0, b.bytes.length >> 2) : b.bytes;
+    const first = from / size(type), key = `${type} ${first} ${n}`;
+    let most = b.known.get(key);
+    if (most === undefined) { most = 0; for (let i = first; i < first + n; i++) if (all[i] > most) most = all[i]; b.known.set(key, most); }
+    return most;
+  };
+  const from_memory = vertices => {
+    fresh();
+    const parts = [];
+    for (const [i, a] of own) if (used.has(i)) parts.push({ i, a, low: a.at, high: a.at + (a.stride || a.n * size(a.type)) * (vertices - 1) + a.n * size(a.type) });
+    if (!parts.length) return;
+    parts.sort((x, y) => x.low - y.low);
+    const pieces = [];
+    for (const q of parts) { const last = pieces.at(-1); if (last && q.low <= last.high) last.high = Math.max(last.high, q.high); else pieces.push({ low: q.low, high: q.high }); q.piece = pieces.at(-1); }
+    let all = 0;
+    for (const q of pieces) { q.to = all; all += q.high - q.low + 3 & -4; }
+    if (gathered.length < all) gathered = new Uint8Array(2 * all);
+    for (const q of pieces) gathered.set(u8.subarray(q.low, q.high), q.to);
+    bind_array(stream ??= gl.createBuffer());
+    if (!streamed || streamed + all > room) { gl.bufferData(0x8892, room = Math.max(ROOM, all), 0x88E0); streamed = 0; }
+    gl.bufferSubData(0x8892, streamed, gathered, 0, all);
+    for (const { i, a, piece } of parts) gl.vertexAttribPointer(i, a.n, a.type, a.norm, a.stride, a.at - piece.low + piece.to + streamed);
+    streamed += all;
+    if (array) bind_array(get(array));
+  };
+  // A page shows its canvas whenever there is something new on it. The threads of a Java program let the page have time in the
+  // middle of a picture, and begin the next one at once: so they have a framebuffer 0 to draw in that is shown when it is swapped.
+  let back = null;
+  const back_buffer = () => {
+    if (!java || !gl.blitFramebuffer) return null;
+    if (back?.width === canvas.width && back.height === canvas.height) return back.it;
+    const bound = gl.getParameter(0x8CA6), render = gl.getParameter(0x8CA7);
+    back ??= { it: gl.createFramebuffer(), colour: gl.createRenderbuffer(), depth: gl.createRenderbuffer() };
+    back.width = canvas.width; back.height = canvas.height;
+    gl.bindFramebuffer(0x8D40, back.it);
+    for (const [b, format, to] of [[back.colour, 0x8058, 0x8CE0], [back.depth, 0x88F0, 0x821A]]) {
+      gl.bindRenderbuffer(0x8D41, b);
+      gl.renderbufferStorage(0x8D41, format, back.width, back.height);
+      gl.framebufferRenderbuffer(0x8D40, to, 0x8D41, b);
+    }
+    gl.bindRenderbuffer(0x8D41, render);
+    gl.bindFramebuffer(0x8D40, bound);
+    return back.it;
+  };
+  const swap = () => {
+    M.onPicture?.();
+    if (!back) return;
+    const bound = gl.getParameter(0x8CA6), cut = GL.glIsEnabled(0x0C11);
+    if (cut) gl.disable(0x0C11);
+    gl.bindFramebuffer(0x8CA8, back.it); gl.bindFramebuffer(0x8CA9, null);
+    gl.blitFramebuffer(0, 0, back.width, back.height, 0, 0, canvas.width, canvas.height, 0x4000, 0x2600);
+    if (cut) gl.enable(0x0C11);
+    gl.bindFramebuffer(0x8D40, bound === back.it ? back_buffer() : bound);
+  };
+  // WebGL 2 takes GLSL ES 1.00 by the letter: no index but of a loop, no derivatives. In 3.00 a Java program's shaders may have both.
+  const newer = (code, shader) => {
+    if (!java || !gl.blitFramebuffer || /^\s*#version\s+300/m.test(code)) return code;
+    const fragment = gl.getShaderParameter(shader, gl.SHADER_TYPE) === gl.FRAGMENT_SHADER;
+    return '#version 300 es\n#define ftlc_derivatives 1\n' + (fragment ? 'out highp vec4 ftlc_colour;\n' : '') + code.replace(/^[ \t]*#(version|extension)\b.*$/gm, '')
+      .replace(/\battribute\b/g, 'in').replace(/\bvarying\b/g, fragment ? 'in' : 'out').replace(/\btexture(2D|Cube)\b(?=\s*\()/g, 'texture')
+      .replace(/\btexture(2D|Cube)Lod(EXT)?\b/g, 'textureLod').replace(/\bgl_Frag(Color|Data\s*\[\s*0\s*\])/g, 'ftlc_colour').replace(/\bGL_OES_standard_derivatives\b/g, 'ftlc_derivatives');
+  };
   const GL = {
     glAttachShader: (p, s) => gl.attachShader(get(p), get(s)), glDetachShader: (p, s) => gl.detachShader(get(p), get(s)),
     glBindAttribLocation: (p, i, s) => gl.bindAttribLocation(get(p), i, text(s)),
-    glBindBuffer: (t, b) => gl.bindBuffer(t, get(b)), glBindBufferBase: (t, i, b) => gl.bindBufferBase(t, i, get(b)), glBindFramebuffer: (t, b) => gl.bindFramebuffer(t, get(b)),
-    glBindRenderbuffer: (t, b) => gl.bindRenderbuffer(t, get(b)), glBindTexture: (t, b) => gl.bindTexture(t, get(b)),
-    glBufferData: (t, size, at, use) => { fresh(); if (at) gl.bufferData(t, u8.subarray(at, at + Number(size)), use); else gl.bufferData(t, Number(size), use); },
-    glBufferSubData: (t, to, size, at) => { fresh(); gl.bufferSubData(t, Number(to), u8.subarray(at, at + Number(size))); },
+    glActiveTexture: t => { unit = t - 0x84C0; kept.set(0x84E0, [t]); gl.activeTexture(t); },
+    glViewport: (x, y, w, h) => { kept.set(0x0BA2, [x, y, w, h]); gl.viewport(x, y, w, h); },
+    glBlendFunc: (a, b) => { kept.set(0x80C9, [a]); kept.set(0x80CB, [a]); kept.set(0x80C8, [b]); kept.set(0x80CA, [b]); gl.blendFunc(a, b); },
+    glBlendFuncSeparate: (a, b, c, d) => { kept.set(0x80C9, [a]); kept.set(0x80C8, [b]); kept.set(0x80CB, [c]); kept.set(0x80CA, [d]); gl.blendFuncSeparate(a, b, c, d); },
+    glBindBuffer: (t, b) => { if (t === 0x8892) { kept.set(0x8894, [array = b]); if (b) bind_array(get(b)); return; } if (t === 0x8893) elements = b; gl.bindBuffer(t, get(b)); }, glBindBufferBase: (t, i, b) => gl.bindBufferBase(t, i, get(b)), glBindFramebuffer: (t, b) => { if (t === 0x8D40) kept.set(0x8CA6, [b]); else kept.delete(0x8CA6); gl.bindFramebuffer(t, b ? get(b) : back_buffer()); },
+    glBindRenderbuffer: (t, b) => gl.bindRenderbuffer(t, get(b)), glBindTexture: (t, b) => { if (t === 0x0DE1) bound_textures[unit] = b; gl.bindTexture(t, get(b)); },
+    glBufferData: (t, size, at, use) => { fresh(); if (java && t === 0x8893 && get(elements)) { get(elements).bytes = at ? u8.slice(at, at + Number(size)) : new Uint8Array(Number(size)); get(elements).known = new Map(); } if (at) gl.bufferData(t, u8.subarray(at, at + Number(size)), use); else gl.bufferData(t, Number(size), use); },
+    glBufferSubData: (t, to, size, at) => { fresh(); const b = t === 0x8893 && get(elements); if (b?.bytes) { b.bytes.set(u8.subarray(at, at + Number(size)), Number(to)); b.known.clear(); } gl.bufferSubData(t, Number(to), u8.subarray(at, at + Number(size))); },
     glCompileShader: s => gl.compileShader(get(s)), glLinkProgram: p => { const o = get(p); gl.linkProgram(o); o.spots = []; o.names = new Map(); }, glValidateProgram: p => gl.validateProgram(get(p)),
     glCreateProgram: () => id(gl.createProgram()), glCreateShader: t => id(gl.createShader(t)),
     glGenBuffers: make(() => gl.createBuffer()), glGenFramebuffers: make(() => gl.createFramebuffer()), glGenRenderbuffers: make(() => gl.createRenderbuffer()), glGenTextures: make(() => gl.createTexture()),
     glDeleteBuffers: drop(o => gl.deleteBuffer(o)), glDeleteFramebuffers: drop(o => gl.deleteFramebuffer(o)), glDeleteRenderbuffers: drop(o => gl.deleteRenderbuffer(o)), glDeleteTextures: drop(o => gl.deleteTexture(o)),
     glDeleteProgram: p => { gl.deleteProgram(get(p)); things.delete(p); }, glDeleteShader: s => { gl.deleteShader(get(s)); things.delete(s); }, glIsProgram: p => gl.isProgram(get(p)) ? 1 : 0,
-    glDepthMask: on => gl.depthMask(!!on), glColorMask: (r, g, b, a) => gl.colorMask(!!r, !!g, !!b, !!a), glClearDepthf: d => gl.clearDepth(d),
-    glDrawElements: (mode, n, type, at) => gl.drawElements(mode, n, type, at),
+    glDepthMask: on => gl.depthMask(!!on), glColorMask: (r, g, b, a) => { kept.set(0x0C23, [r, g, b, a].map(v => v ? 1 : 0)); gl.colorMask(!!r, !!g, !!b, !!a); }, glClearDepthf: d => gl.clearDepth(d),
+    glDrawElements: (mode, n, type, at) => { if (own.size && n > 0 && get(elements)?.bytes) from_memory(highest(get(elements), type, at, n) + 1); gl.drawElements(mode, n, type, at); },
+    glDrawArrays: (mode, first, n) => { if (own.size && n > 0) from_memory(first + n); gl.drawArrays(mode, first, n); },
+    glEnableVertexAttribArray: i => { used.add(i); gl.enableVertexAttribArray(i); }, glDisableVertexAttribArray: i => { used.delete(i); gl.disableVertexAttribArray(i); },
     glFramebufferRenderbuffer: (t, a, r, b) => gl.framebufferRenderbuffer(t, a, r, get(b)), glFramebufferTexture2D: (t, a, k, b, l) => gl.framebufferTexture2D(t, a, k, get(b), l),
     glGetAttribLocation: (p, s) => gl.getAttribLocation(get(p), text(s)),
     glGetUniformLocation: (p, s) => {
@@ -159,17 +255,27 @@
     glGetProgramiv: (p, name, at) => { const v = name === 0x8B84 ? (gl.getProgramInfoLog(get(p)) ?? '').length + 1 : Number(gl.getProgramParameter(get(p), name)); fresh(); i32[at >> 2] = v; },
     glGetShaderiv: (s, name, at) => { const v = name === 0x8B84 ? (gl.getShaderInfoLog(get(s)) ?? '').length + 1 : Number(gl.getShaderParameter(get(s), name)); fresh(); i32[at >> 2] = v; },
     glGetProgramInfoLog: (p, room, length, to) => info(gl.getProgramInfoLog(get(p)), room, length, to), glGetShaderInfoLog: (s, room, length, to) => info(gl.getShaderInfoLog(get(s)), room, length, to),
-    glGetVertexAttribiv: (i, name, at) => { const v = gl.getVertexAttrib(i, name); fresh(); i32[at >> 2] = Number(v) || 0; },
+    glGetVertexAttribiv: (i, name, at) => {
+      const a = own.get(i), part = { 0x8623: 'n', 0x8624: 'stride', 0x8625: 'type', 0x886A: 'norm' }[name];
+      const v = a && part ? a[part] : name === 0x889F ? a ? 0 : [...things].find(t => t[1] === gl.getVertexAttrib(i, name))?.[0] : gl.getVertexAttrib(i, name);
+      fresh(); i32[at >> 2] = Number(v) || 0;
+    },
+    glGetVertexAttribPointerv: (i, name, at) => { const v = own.get(i)?.at ?? gl.getVertexAttribOffset(i, name); fresh(); u32[at >> 2] = v; },
+    glGetFloatv: (name, at) => { const v = kept.get(name) ?? gl.getParameter(name); fresh(); f32.set(typeof v === 'number' ? [v] : v, at >> 2); }, glIsEnabled: cap => { if (!able.has(cap)) able.set(cap, gl.isEnabled(cap)); return able.get(cap) ? 1 : 0; },
+    glEnable: cap => { able.set(cap, true); gl.enable(cap); }, glDisable: cap => { able.set(cap, false); gl.disable(cap); },
+    glBlendEquation: m => { kept.set(0x8009, [m]); kept.set(0x883D, [m]); gl.blendEquation(m); },
+    glBlendEquationSeparate: (a, b) => { kept.set(0x8009, [a]); kept.set(0x883D, [b]); gl.blendEquationSeparate(a, b); },
+    glClearColor: (r, g, b, a) => { kept.set(0x0C22, [r, g, b, a].map(v => Math.min(1, Math.max(0, v)))); gl.clearColor(r, g, b, a); },
     glGetUniformBlockIndex: (p, s) => gl.getUniformBlockIndex(get(p), text(s)), glUniformBlockBinding: (p, i, b) => gl.uniformBlockBinding(get(p), i, b),
-    glPixelStorei: (name, v) => { if (name === 0x0CF5) unpack = v; gl.pixelStorei(name, v); },
+    glPixelStorei: (name, v) => { if (name === 0x0CF5) unpack = v; else if (name === 0x0CF2) rows.length = v; else if (name === 0x0CF3) rows.skip = v; else if (name === 0x0CF4) rows.pixels = v; gl.pixelStorei(name, v); },
     glReadPixels: (x, y, w, h, format, type, at) => gl.readPixels(x, y, w, h, format, type, pixels(type, format, w, h, at)),
-    glShaderSource: (s, n, strings, lengths) => { fresh(); let all = ''; for (let i = 0; i < n; i++) { const length = lengths ? i32[(lengths >> 2) + i] : -1; all += text(u32[(strings >> 2) + i], length < 0 ? undefined : length); } gl.shaderSource(get(s), all); },
-    glTexImage2D: (t, l, inside, w, h, border, format, type, at) => gl.texImage2D(t, l, inside, w, h, border, format, type, pixels(type, format, w, h, at)),
-    glTexSubImage2D: (t, l, x, y, w, h, format, type, at) => gl.texSubImage2D(t, l, x, y, w, h, format, type, pixels(type, format, w, h, at)),
+    glShaderSource: (s, n, strings, lengths) => { fresh(); let all = ''; for (let i = 0; i < n; i++) { const length = lengths ? i32[(lengths >> 2) + i] : -1; all += text(u32[(strings >> 2) + i], length < 0 ? undefined : length); } gl.shaderSource(get(s), newer(all, get(s))); },
+    glTexImage2D: (t, l, inside, w, h, border, format, type, at) => format === BGRA ? gl.texImage2D(t, l, RGBA, w, h, border, RGBA, type, turn(pixels(type, format, w, h, at))) : gl.texImage2D(t, l, java && gl.blitFramebuffer && type === 0x1406 && inside === RGBA ? 0x8814 : inside, w, h, border, format, type, pixels(type, format, w, h, at)),
+    glTexSubImage2D: (t, l, x, y, w, h, format, type, at) => format === BGRA ? gl.texSubImage2D(t, l, x, y, w, h, RGBA, type, turn(pixels(type, format, w, h, at))) : gl.texSubImage2D(t, l, x, y, w, h, format, type, pixels(type, format, w, h, at)),
     glUniform1f: (n, a) => gl.uniform1f(spot(n), a), glUniform2f: (n, a, b) => gl.uniform2f(spot(n), a, b), glUniform3f: (n, a, b, c) => gl.uniform3f(spot(n), a, b, c), glUniform4f: (n, a, b, c, d) => gl.uniform4f(spot(n), a, b, c, d),
-    glUniform1i: (n, a) => gl.uniform1i(spot(n), a),
-    glUseProgram: p => { gl.program = get(p); gl.useProgram(gl.program); },
-    glVertexAttribPointer: (i, n, type, norm, stride, at) => gl.vertexAttribPointer(i, n, type, !!norm, stride, at),
+    glUniform1i: (n, a) => gl.uniform1i(spot(n), a), glUniform2i: (n, a, b) => gl.uniform2i(spot(n), a, b), glUniform3i: (n, a, b, c) => gl.uniform3i(spot(n), a, b, c), glUniform4i: (n, a, b, c, d) => gl.uniform4i(spot(n), a, b, c, d),
+    glUseProgram: p => { kept.set(0x8B8D, [p]); gl.program = get(p); gl.useProgram(gl.program); },
+    glVertexAttribPointer: (i, n, type, norm, stride, at) => { if (!array) { if (at) own.set(i, { n, type, norm: !!norm, stride, at }); return; } own.delete(i); gl.vertexAttribPointer(i, n, type, !!norm, stride, at); },
   };
   for (const n of [1, 2, 3, 4]) {
     GL[`glUniform${n}fv`] = (at, count, from) => gl[`uniform${n}fv`](spot(at), floats(from, n * count));
@@ -185,9 +291,9 @@
   //
   // The window, which is the canvas, and what somebody does with it
   //
-  const events = [], RESIZED = 1, MOVED = 2, PRESSED = 3, RELEASED = 4, WHEEL = 5, KEY_DOWN = 6, KEY_UP = 7, FOCUS = 8, VISIBLE = 9;
+  const events = [], RESIZED = 1, MOVED = 2, PRESSED = 3, RELEASED = 4, WHEEL = 5, KEY_DOWN = 6, KEY_UP = 7, FOCUS = 8, VISIBLE = 9, TYPED = 10;
   let width = 0, height = 0, whole = false;
-  const resize = () => { const r = globalThis.devicePixelRatio || 1; canvas.width = Math.max(1, Math.round(width * r)); canvas.height = Math.max(1, Math.round(height * r)); };
+  const density = () => M.density ?? globalThis.devicePixelRatio ?? 1, resize = () => { const r = density(); canvas.width = Math.max(1, Math.round(width * r)); canvas.height = Math.max(1, Math.round(height * r)); };
   const place = e => { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.x) * width / (r.width || 1), (e.clientY - r.y) * height / (r.height || 1)]; };
   // By the place of a key, as USB's numbers and SDL's
   const keys = { Enter: 40, Escape: 41, Backspace: 42, Tab: 43, Space: 44, Minus: 45, Equal: 46, BracketLeft: 47, BracketRight: 48, Backslash: 49, Semicolon: 51, Quote: 52, Backquote: 53, Comma: 54, Period: 55, Slash: 56, CapsLock: 57,
@@ -201,6 +307,7 @@
       const scan = e.isComposing ? undefined : keys[e.code];
       if (scan === undefined) return;
       events.push([kind, scan, e.repeat ? 1 : 0, (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 0x40 : 0) | (e.altKey ? 0x100 : 0) | (e.metaKey ? 0x400 : 0)]);
+      if (kind === KEY_DOWN && !e.ctrlKey && !e.metaKey && !e.altKey && [...e.key].length === 1) events.push([TYPED, e.key.codePointAt(0)]);
       // Those of the browser stay with it.
       if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F(5|11|12)$/.test(e.code)) e.preventDefault();
     };
@@ -222,7 +329,7 @@
       const r = canvas.getBoundingClientRect();
       if (r.width > 0 && whole) { width = Math.round(r.width); height = Math.round(r.height); resize(); events.push([RESIZED, width, height]); }
     }).observe(canvas);
-    addEventListener('resize', () => { if (Math.round(width * devicePixelRatio) !== canvas.width) { resize(); events.push([RESIZED, width, height]); } });
+    addEventListener('resize', () => { if (Math.round(width * density()) !== canvas.width) { resize(); events.push([RESIZED, width, height]); } });
     addEventListener('focus', () => events.push([FOCUS, 1])); addEventListener('blur', () => events.push([FOCUS, 0]));
     document.addEventListener('visibilitychange', () => events.push([VISIBLE, document.hidden ? 0 : 1]));
   };
@@ -242,8 +349,8 @@
   };
   const page = {
     gl_string: (name, to, room) => {
-      const two = gl instanceof (globalThis.WebGL2RenderingContext ?? Object), own = gl.getParameter(name);
-      put(name === gl.VERSION ? `OpenGL ES ${two ? '3.0' : '2.0'} (${own})` : name === 0x1F03 ? gl.getSupportedExtensions().map(s => 'GL_' + s).join(' ') : name === 0x8B8C ? `OpenGL ES GLSL ES ${two ? '3.00' : '1.00'} (${own})` : own ?? '', to, room);
+      const two = gl instanceof (globalThis.WebGL2RenderingContext ?? Object), own = name === 0x1F03 ? "" : gl.getParameter(name);
+      put(name === gl.VERSION ? `OpenGL ES ${two ? '3.0' : '2.0'} (${own})` : name === 0x1F03 ? gl.getSupportedExtensions().map(s => 'GL_' + s).join(' ') + (java ? ' GL_EXT_texture_format_BGRA8888 GL_OES_texture_npot' + (two ? ' GL_OES_texture_float' : '') : '') : name === 0x8B8C ? `OpenGL ES GLSL ES ${two ? '3.00' : '1.00'} (${own})` : own ?? '', to, room);
     },
     gl_context: (w, h, alpha, samples) => {
       const how = { alpha: alpha > 0, antialias: samples > 0, depth: true, stencil: true, powerPreference: 'high-performance' };
@@ -251,8 +358,10 @@
       if (!gl) return 0;
       M.ctx = gl;
       for (const e of gl.getSupportedExtensions()) if (!/^WEBGL_(debug|lose)/.test(e)) gl.getExtension(e);
+      gl.bindFramebuffer(0x8D40, back_buffer());
       return gl instanceof (globalThis.WebGL2RenderingContext ?? Object) ? 2 : 1;
     },
+    swap,
     canvas_size: side => side ? canvas.height : canvas.width,
     set_size: (w, h) => {
       width = w; height = h;
@@ -297,14 +406,16 @@
   M.setStatus ??= () => { };
   globalThis.callMain = (given = []) => {
     args = ['/' + source.split('/').pop(), ...given];
+    if (java) { java.run(wasm).then(() => M.onExit?.(0), stopped); return; }
     try { wasm._start(); } catch (e) { if (!(e instanceof Unwind)) stopped(e); }
   };
   (async () => {
     const load = async (from, at) => { const r = await fetch(from); if (!r.ok) throw new Error(`${from}: ${r.status}`); files.set(at, new Uint8Array(await r.arrayBuffer())); };
     const code = fetch(source + '.wasm').then(async r => { if (!r.ok) throw new Error(`${source}.wasm: ${r.status}`); return WebAssembly.compile(await r.arrayBuffer()); });
     [module] = await Promise.all([code, ...Object.entries(globalThis.FTLC_FILES ?? {}).map(([at, from]) => load(new URL(from, source).href, at))]);
-    const imports = {};
+    const imports = java ? { java: java.imports } : {};
     for (const { module: from, name } of WebAssembly.Module.imports(module)) {
+      if (from === 'java') continue;
       const own = from === 'gl' ? narrow(GL[name] ?? plain(name)) : from === 'page' ? narrow(page[name]) : wasi[name];
       (imports[from] ??= {})[name] = own ?? ((...a) => { printErr(`not in a page: ${name}(${a.join(', ')})`); return NOSYS; });
     }
