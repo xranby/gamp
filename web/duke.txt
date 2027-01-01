@@ -1,0 +1,7 @@
+Duke, the mascot of Java and OpenJDK, was created by Joe Palrang at Sun Microsystems, now Oracle.
+
+"In 2006, Duke was officially 'open sourced' under a BSD license."  https://dev.java/duke/
+
+The drawings in TechStack are made from Wave.svg, Snooze.svg and Thinking.svg of the OpenJDK project Duke,
+https://github.com/openjdk/duke, which has no file with the text of that license. They were changed: curves are lines, and
+Snooze has a white body and no letters.

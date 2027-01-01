@@ -253,6 +253,32 @@ time the story begins again.
 - the same for OpenJFX, where the formula is typed in: `java --enable-native-access=ALL-UNNAMED -cp javafx-gamp.jar:test Main NewYear`
   in `dist/openjfx-ftlc`, which the build target `openjfx-ftlc` makes
 
+### A presentation of the stack
+The example `TechStack` tells what becomes of the layers below a program with a window: by gamp, by FTLC, by OpenJFX on gamp, and by FTLC's
+plugin for OpenJDK, step by step until only gamp is left. It is drawn by gamp, and its pages do what they tell of: a letter to come close to,
+an umbrella to fold, compilers that race at the speed that was measured, and formulas that FTLC compiles while the picture moves. Animals
+help, and say something if they are poked.
+- left and right, a click, a swipe or the dots below turn the pages; up, down and the wheel change what a page shows, and space does what its
+  blue line says; `A`, or `-auto`, goes on by itself, `F` takes the whole display, and Escape ends it
+- `1` is casual, `2` is advanced, and `3` is for experts, with the real plumbing of the running program; so is `-level N`
+- run `build/release-ftlc/examples/TechStack`; `-page N` begins at that page
+- for the web: `cmake --build --preset release-ftlc --target TechStack-web`, then `python3 -m http.server` in `build/release-ftlc/web`, and
+  `TechStack.html`, or `TechStack.html?-page&9&-level&3`. There FTLC itself is in the page: it compiles itself to WebAssembly for that, which takes
+  a minute and 1.5 GB of memory. `web/ftlc_compiler.js` runs it in a worker, and other pages can use it, too
+- `examples/Umbrella.cpp` is the small program of its page "One source, told again": the same as `resources/demos/source/Umbrella.java`, which is
+  for OpenJFX, in C++ with only gamp
+- [where its numbers and pictures are from](doc/TechStack.md)
+
+### A system that is one program
+`scripts/build-system-image.sh` makes a system for x86-64 computers with nothing but a kernel, a small program that it starts first, and one of the
+examples, `TechStack` if none is named. The result is in `dist/system-image`:
+- `run.sh` starts it in a window, in a virtual machine: needs `qemu-system-x86`
+- `BOOTX64.EFI` is the same as one file of 44 MB for a real computer: copy it to `EFI/BOOT/BOOTX64.EFI` on a USB stick with a FAT file system, and start
+  from that. It is for graphics by Intel, and Secure Boot has to be off. All is in memory: no disk is used. It was tested with the UEFI
+  firmware of a virtual machine, and not yet on a real computer
+- the computer is turned off when the program ends; there is no sound yet
+- the parts are in `system-image`. Whoever gives such an image to others has to offer the source of the kernel, and gives the licenses along
+
 ### Without X11 or Wayland
 On a Linux console `gamp` uses the whole display, with keyboard, mouse, touchpad and touchscreen.
 - log in on the console and start the program there: systemd's `logind` then grants the input devices, which otherwise only root and the group `input` may use

@@ -403,6 +403,7 @@
   };
 
   M.cwrap = name => (...a) => wasm[name](...a);
+  M.memory = () => wasm.memory;
   M.setStatus ??= () => { };
   globalThis.callMain = (given = []) => {
     args = ['/' + source.split('/').pop(), ...given];

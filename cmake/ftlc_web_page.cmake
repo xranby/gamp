@@ -5,9 +5,9 @@
 file(GLOB_RECURSE found RELATIVE ${RESOURCES} ${RESOURCES}/*)
 set(lines "")
 foreach(name ${found})
-    # The greeting has its shaders in itself.
-    if(name MATCHES "\\.(ttf|otf|vp|fp|glsl|png)$" AND NOT (APP_NAME STREQUAL NewYear2027 AND NOT name MATCHES "ttf$")
-       OR APP_NAME STREQUAL NewYear2027 AND name MATCHES "newyear2027/")
+    # The greeting and the presentation have their shaders in themselves.
+    if(name MATCHES "\\.(ttf|otf|vp|fp|glsl|png)$" AND NOT (APP_NAME MATCHES "^(NewYear2027|TechStack)$" AND NOT name MATCHES "ttf$")
+       OR APP_NAME STREQUAL NewYear2027 AND name MATCHES "newyear2027/" OR APP_NAME STREQUAL TechStack AND name MATCHES "techstack/")
         configure_file(${RESOURCES}/${name} ${TO}/resources/${name} COPYONLY)
         string(APPEND lines "  \"resources/${name}\": \"resources/${name}\",\n")
     endif()
@@ -16,15 +16,24 @@ endforeach()
 # Whoever gives a font to others gives its license, too.
 configure_file(${RESOURCES}/fonts/freefont/COPYING ${TO}/resources/fonts/freefont/COPYING COPYONLY)
 
-# A light typeface for the greeting, if this computer has it. Its license, the SIL Open Font License, allows that.
-set(lato /usr/share/fonts/truetype/lato/Lato-Light.ttf)
-if(APP_NAME STREQUAL NewYear2027 AND EXISTS ${lato})
-    configure_file(${lato} ${TO}/resources/fonts/lato/Lato-Light.ttf COPYONLY)
-    if(EXISTS /usr/share/doc/fonts-lato/copyright)
-        configure_file(/usr/share/doc/fonts-lato/copyright ${TO}/resources/fonts/lato/OFL.txt COPYONLY)
-    endif()
-    string(APPEND lines "  \"usr/share/fonts/truetype/lato/Lato-Light.ttf\": \"resources/fonts/lato/Lato-Light.ttf\",\n")
+# A light typeface for the greeting, and two others for the presentation, if this computer has them. Their license, the SIL
+# Open Font License, allows that.
+set(weights "")
+if(APP_NAME STREQUAL NewYear2027)
+    set(weights Light)
+elseif(APP_NAME STREQUAL TechStack)
+    set(weights Regular Black)
 endif()
+foreach(weight ${weights})
+    set(lato /usr/share/fonts/truetype/lato/Lato-${weight}.ttf)
+    if(EXISTS ${lato})
+        configure_file(${lato} ${TO}/resources/fonts/lato/Lato-${weight}.ttf COPYONLY)
+        if(EXISTS /usr/share/doc/fonts-lato/copyright)
+            configure_file(/usr/share/doc/fonts-lato/copyright ${TO}/resources/fonts/lato/OFL.txt COPYONLY)
+        endif()
+        string(APPEND lines "  \"usr/share/fonts/truetype/lato/Lato-${weight}.ttf\": \"resources/fonts/lato/Lato-${weight}.ttf\",\n")
+    endif()
+endforeach()
 
 file(READ ${GLUE} glue)
 file(WRITE ${TO}/${APP_NAME}.js "globalThis.FTLC_FILES = {\n${lines}};\n" "${glue}")
