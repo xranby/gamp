@@ -701,8 +701,12 @@ size_t gamp::handle_events() noexcept {
                     if( has_any(win->keyTracker().modifier(), InputModifier::shift) ) {
                         std::swap(rotX, rotY);
                     }
+                    int ypos = int((float)sdl_event.wheel.mouseY*devicePixelRatio.y);
+                    if( win->isPointerBLOriented() ) {
+                        ypos = win->surfaceSize().y - ypos - 1;
+                    }
                     win->notifyPointer(EVENT_POINTER_WHEEL, when, PointerType::mouse, (uint16_t)sdl_event.wheel.which,
-                                       jau::math::Vec2i((int)sdl_event.wheel.mouseX, (int)sdl_event.wheel.mouseY),
+                                       jau::math::Vec2i(int((float)sdl_event.wheel.mouseX*devicePixelRatio.x), ypos),
                                        /*clickCount=*/0,
                                        InputButton::none,
                                        jau::math::Vec3f(rotX, rotY, 0), /*rotationScale=*/0.0f);
