@@ -260,7 +260,8 @@ OpenJDK, step by step until only gamp is left. It is drawn by gamp, and its page
 umbrella to fold. Animals help, and say something if they are poked.
 - left and right, a click, a swipe or the dots below turn the pages; up, down and the wheel change what a page shows, and space does what its
   blue line says; `A`, or `-auto`, goes on by itself, `F` takes the whole display, and Escape ends it
-- `1` is advanced, and `2` is for experts, with the real plumbing of the running program; so is `-level N`
+- `1` is advanced, and `2` is for experts, with the real plumbing of the running program; so is `-level N`.
+  There `G`, or `-graph`, opens a window with the frames per second and the memory of the last twelve seconds, on any page: it can be dragged, and a click on it closes it
 - run `build/release-ftlc/examples/TechStack`; `-page N` begins at that page
 - for the web: `cmake --build --preset release-ftlc --target TechStack-web`, then `python3 -m http.server` in `build/release-ftlc/web`, and
   `TechStack.html`, or `TechStack.html?-page&9&-level&2`.
