@@ -631,7 +631,7 @@ struct Mesh {
 // The pages
 //
 
-enum Page { opening, intro, before, window, curves, fold, faster, race, live, branch, shared, on_gamp, no_jvm, reached, by_name, only_gamp, rewritten, steps, compare, prices, possible, uses, device, homes, licenses, now, credits, pages };
+enum Page { opening, intro, before, window, curves, fold, faster, race, toolboxes, live, branch, shared, on_gamp, no_jvm, reached, by_name, only_gamp, rewritten, steps, compare, prices, possible, uses, device, homes, licenses, now, credits, pages };
 enum Level { casual, advanced, expert };
 enum Kind { own, side, full };
 
@@ -648,17 +648,19 @@ constexpr PageText page_texts[pages] = {
      "gamp cuts the outline into triangles. Those at its edge carry a curve, and the GPU decides for each pixel on which side of it that is.", "space shows its triangles", 20, casual, side},
     {"gamp: how to fold an umbrella", "A gamp is an umbrella, and this one is made of 24 curves. While it folds all of them change, and gamp cuts them into triangles anew for each picture.",
      "Only the points that pull at the curves are computed. How smooth it looks at the end is the GPU's work.", "space folds and opens it, or pull at it", 22, casual, side},
-    {"FTLC: the Faster Than Light Compiler", "A warp drive does not go faster: it removes the distance. FTLC does that to a build. One process turns C and C++ into a finished program.",
+    {"FTLC: another toolbox", "A young compiler for C and C++. One process turns the sources into a finished program. gamp does not need it, and can be built by it.",
      "No header is read again and again. There are no object files, no assembler and no linker.", "space starts again", 20, casual, full},
     {"FTLC: all at once", "A greeting is compiled with all of gamp, in a replay at the speed that was measured.",
      "FTLC reads all the sources and writes the program: no object files, and no linker.", "space goes to the end", 20, casual, full},
+    {"Two toolboxes, one source", "gamp is C++ for any compiler. Which one to take depends on what has to be right, and on who waits.",
+     "", nullptr, 22, casual, full},
     {"FTLC: while you watch", "1500 dots follow this formula.", "FTLC makes a library of it, which the program loads. The picture goes on meanwhile.", "space compiles the next", 20, casual, side},
     {"What gamp added to FTLC 0.6.1", "gamp uses a branch of FTLC: release 0.6.1 of 1 January 2027, and 29 changes on top of it, with 15 900 new lines.",
      "", nullptr, 20, casual, full},
     {"How FTLC shares libraries", "A program can have its libraries in itself, have them loaded before it begins, or open one when it needs it.",
      "FTLC compiles what it has the source of. A library that exists already, such as SDL2 or a graphics driver, is loaded by the system.", nullptr, 20, advanced, full},
     {"Step one: OpenJFX on gamp", "gamp takes the place of GTK for the window, the keys and the mouse, and draws all letters as curves. The application stays as it is.",
-     "Pango still finds where each letter goes. One jar serves x86-64 and arm64, and it needs no desktop: a Linux console is enough.", nullptr, 16, casual, side},
+     "Typecast2, which is in gamp, reads the fonts. One jar serves x86-64 and arm64, and it needs no desktop: a Linux console is enough.", nullptr, 16, casual, side},
     {"Step two: one program", "FTLC's plugin reads the source of the application, of OpenJFX and of OpenJDK's library, and compiles them with gamp to one program. No JVM is needed.",
      "What is left of the JVM is small: a collector for the memory, threads, and exceptions. The pictures are the same, to the pixel.", nullptr, 16, casual, side},
     {"Only what is reached", "The plugin begins at main and follows each call. What nobody calls is not compiled.", "", nullptr, 16, casual, full},
@@ -700,11 +702,18 @@ struct Rect { float x, y, w, h; };
 struct Card { const char* title; const char* text; Color c; };
 constexpr Card branch_cards[] = {
     {"Shared libraries", "Programs load them, and FTLC makes them, on Linux for x86-64 and arm64. So gamp finds SDL2 and the driver of the GPU.", of_gamp},
-    {"The java plugin", "Compiles Java 25 ahead of time, with OpenJDK's library, threads and a collector: one program, and no JVM.", of_ftlc},
+    {"The java plugin", "Compiles Java 25 ahead of time, with OpenJDK's library, threads and a collector, from source or from jars: one program, and no JVM.", of_ftlc},
     {"OpenJFX applications", "They need reflection, native methods and resources. The pictures are the same as on a JVM.", of_openjfx},
     {"And as web pages", "The same applications as WebAssembly. Each thread is a stack that the browser puts aside.", of_others},
     {"All of OpenJDK 25", "HotSpot with its C2 and all collectors, and the libraries: java, javac, jar and jshell run with them.", of_java},
     {"FTLC as a library", "libftlcjit.so has its optimizer and code generator, for programs that make code while they run.", ink}};
+constexpr Card toolbox_cards[] = {
+    {"gcc, clang, Emscripten", "are the reference: for what you ship, and for what measures, checks and keeps data. Decades of use have found most of their mistakes.", of_gamp},
+    {"FTLC", "is for the way there: change, compile, look, and again. It is young, and an addition, not a replacement.", of_ftlc},
+    {"Asked three times", "FTLC, gcc and clang drew the same eight pictures of the greeting. No pixel differs, but where each names itself.", Color{0.20f, 0.62f, 0.30f}},
+    {"What FTLC cannot do yet", "14 of 82 test programs of jaulib do not compile with it. It says so, which is better than a wrong program.", of_others},
+    {"Faster, and slower", "Its programs sorted 3 times faster than clang's, and multiplied matrices 4 times slower. Measure your own.", of_java},
+    {"What only FTLC does here", "OpenJFX without a JVM, and a compiler in the running program. gamp itself never asks for it.", of_openjfx}};
 constexpr Card use_cards[] = {
     {"A kiosk, a machine, an instrument", "has a system of its own that is there in seconds, and nothing to log in to. Compiled, or only gamp.", of_gamp},
     {"A tool that starts many times a day", "is there in a third of a second, and not after two. Compiled, with no line changed.", of_ftlc},
@@ -727,7 +736,7 @@ struct Change { const char* what; const char* before; const char* now; };
 constexpr Change changes[] = {
     {"OpenJFX in a web page", "a server runs it, and the browser shows it", "the page runs it by itself: 6 MB to load"},
     {"One jar for all Linux", "a build for desktops, and others for devices", "the same jar on a desktop, a console, and arm64"},
-    {"Compile all of it again", "84 seconds, so one avoids it", "2 seconds, after each change"},
+    {"Compile all of it again", "84 seconds by gcc, with 4 jobs", "2 seconds by FTLC, while you work on it"},
     {"Compile while it runs", "an interpreter, or a large library", "a whole C compiler, even in a web page"},
     {"A system on a card", "314 MB of files, and a service for everything", "16 MB for a Raspberry Pi 3, and 13 to boot it"},
     {"A letter that grows", "pixels, made anew for each size", "the same triangles, from a dot to a wall"},
@@ -747,7 +756,7 @@ constexpr Thanks all_thanks[] = {
     {"Lato", "SIL Open Font License", "Łukasz Dziedzic"},
     {"Duke", "BSD License", "Joe Palrang"},
     {"JogAmp", "where gamp comes from", "Sven Göthel and the community, since 2009"},
-    {"This presentation", "MIT License", "Xerxes Rånby, with Claude"},
+    {"This presentation", "MIT License", "Xerxes Rånby, with Claude: an experiment on a branch. gamp itself is Sven Göthel's."},
     {"and you", "", "for watching"},
 };
 
@@ -2026,6 +2035,7 @@ class Deck : public RenderListener {
             case fold: page_fold(under, main, a); break;
             case faster: page_faster(main, a, t); break;
             case race: page_race(main, a, t); break;
+            case toolboxes: cards(main, toolbox_cards, int(std::size(toolbox_cards)), m_tall ? 1 : 3, a, t); break;
             case live: page_live(under, main, a); break;
             case branch: {
                 // Where it is from, and below that what it is
@@ -2057,12 +2067,13 @@ class Deck : public RenderListener {
         std::string all(s);
         switch( p ) {
             case intro: all += " — " + m_version + ", " + m_renderer + ". Nothing here is a picture or a video: each letter and each animal is drawn from its outline, again for each frame."; break;
-            case before: case on_gamp: all = on_gamp == p ? "glass.platform=gamp: MonoclePlatformFactory makes a GampPlatform. Its thread waits in SDL_PollEvent and hands over keys, pointer and sizes. For text, CurveText gives each outline of Pango and FreeType to gamp once, and nDraw(fbo, width, height, jobs) draws from then on."
+            case before: case on_gamp: all = on_gamp == p ? "glass.platform=gamp: MonoclePlatformFactory makes a GampPlatform. Its thread waits in SDL_PollEvent and hands over keys, pointer and sizes. For text, CurveText gives each outline that Typecast2 reads to gamp once, and nDraw(fbo, width, height, jobs) draws from then on."
                                               : "libgtk-3, libgdk-3 and libX11 for the window; libfreetype and libpangoft2 for text; libjvm.so, libjava.so and a folder of class files, which the interpreter runs until C1 and C2 have compiled them. Each comes with its own version and its own updates."; break;
             case window: all += " — SDL_GetCurrentVideoDriver() = " + m_driver + ", " + m_version + ", " + m_renderer; break;
             case curves: all += ". The fragment shader has u and v of the curve's triangle, and f = v - u (1 - u): outside is where f > 0. One step of the screen in f, by dFdx and dFdy, makes the edge soft: clamp(0.5 - f / length(grad f), 0, 1)."; break;
             case fold: all += ". For each panel on this side: OutlineShape, moveTo, three times quadTo, closePath, getTriangles(). Then one buffer with x, y, u and v of each corner goes to the GPU. The far side bends over itself as seen from here, which no outline can say: it is a net of plain triangles, and not in these numbers."; break;
-            case faster: all = "All numbers here are those of its makers, Rysana, from rysana.com/ftlc on 1 January 2027: geometric means over their projects, against GCC 16 at -O3; RocksDB is a clean -O3 build, GCC and Clang on one thread. What was measured on this laptop is on the next page. This program was made with FTLC 0.6.1. https://ftlc.sh is itself the script that installs it, without sudo."; break;
+            case faster: all = "taskset -c 2, so that no compiler has more than one thread: NewYear2027.cpp with jaulib, Typecast2 and gamp, 31 files, at -O3: FTLC 4.1 s, gcc 15.2 219 s, clang 21 210 s. With all 4 threads FTLC takes 3.3 s, so threads are not the reason. That it reads each header once is a part of it, but the largest file alone takes gcc 47 s. Its makers, Rysana, name larger numbers, which were not checked here."; break;
+            case toolboxes: all = "NewYear2027 -shot, compiled at -O3 by FTLC 0.6.1, gcc 15.2 and clang 21: no pixel differs by more than 2 of 255 in eight pictures of 620 000. One million numbers by std::sort: 27, 87 and 79 ms; four million products of Mat4f: 166, 56 and 44 ms; the results are the same to the bit. Of the 14 programs six stumble over a class with a std::mutex, and three over jaulib's own functions."; break;
             case branch: all = "git diff --shortstat 0.6.1..ftlc-gamp-build: 95 files, 15 931 lines added and 214 removed, of which seven in ten are in plugins/java. Shared libraries took a dynamic section, relocations, versions of symbols, and errno, malloc and dlopen that are the system's. HotSpot's 687 files found most of the corrections to C++: names before ::, overloaded member templates, and headers that a second file reads again."; break;
             case race: all = "ftlc -O3 -DNDEBUG -I.. NewYear2027.cpp gamp.cpp gamp_gl.cpp ... charstring.cpp -lSDL2 -lGLESv2 -o NewYear2027. One process, one pass: parse, lower, optimize across all sources, and write ELF. Nothing is kept for the next time: it starts from nothing each time."; break;
             case live: all = !m_compiler.code().empty() ? "ftlc -O2 -shared flow.c -o flow.so, then dlopen and dlsym. The function begins at " + m_compiler.code() : "FTLC was compiled to WebAssembly by itself: 27 MB, 9 MB as sent. It runs in a worker of this page with files in memory, and writes a module, which the page instantiates. Its 2 x 1500 numbers are copied from the one memory to the other."; break;
@@ -2076,7 +2087,7 @@ class Deck : public RenderListener {
             case prices: all = "Core i7-5600U, HD Graphics 5500, offscreen: medians of seven starts, and the mean of 16 seconds for pictures. Why OpenJFX is slower here: in 16 of 24 samples its QuantumRenderer was in glTexSubImage2D, handing over rows of gradients, and waited. gamp's greeting has them in its shaders."; break;
             case possible: case uses: all += ". All numbers of this presentation, and how they were measured: doc/TechStack.md in gamp."; break;
             case device: all = "Kernel 7.0 with -initrd. /init is 65 KB: it mounts proc, sys and dev, loads virtio-gpu and virtio_input, writes what udev would have written to /run/udev/data, and starts /bin/app. libLLVM, 150 MB, is only linked: a stand-in with its names takes its place."; break;
-            case homes: all = "x86-64 and arm64 by the same C++ from the plugin. In a page: WebAssembly with JavaScript Promise Integration for threads, a collector that reads linear memory, WebGL 2 with a framebuffer of its own, and a reader of TrueType in place of FreeType and Pango."; break;
+            case homes: all = "x86-64 and arm64 by the same C++ from the plugin. In a page: WebAssembly with JavaScript Promise Integration for threads, a collector that reads linear memory, WebGL 2 with a framebuffer of its own, and fonts by Typecast2 as elsewhere."; break;
             case licenses: all = "SPDX: MIT; Apache-2.0 OR MIT; GPL-2.0-only WITH Classpath-exception-2.0; OFL-1.1; Zlib; LGPL-2.1-or-later. Files of HotSpot itself are GPL-2.0-only without the exception: FTLC's plugin has nothing of them in a program."; break;
             case now: all += " — this is one C++ file of 3000 lines, and gamp."; break;
             default: break;
@@ -2498,12 +2509,12 @@ class Deck : public RenderListener {
     }
     float m_fold_ms = 0.3f;
 
-    /** What FTLC is, in the words and numbers of its makers: https://ftlc.sh and https://rysana.com/ftlc */
+    /** What FTLC is, by numbers from here: see doc/TechStack.md */
     void page_faster(const Rect& r, float a, float t) {
         constexpr const char* stations[] = {"Source", "Preprocess", "Compile", "Assemble", "Object files", "Link", "Program"};
         constexpr int n = int(std::size(stations));
         struct Gain { const char* number; const char* what; };
-        constexpr Gain gains[] = {{"405x", "faster to build"}, {"1.21x", "faster to run"}, {"1.74x", "smaller programs"}};
+        constexpr Gain gains[] = {{"53x", "less time to build"}, {"1 thread", "for each of them"}, {"1.7 MB", "the program; gcc's has 2.6"}};
         const float w = m_tall ? 1.60f : 2.88f, h = m_tall ? 2.12f : 1.26f, size = m_tall ? 0.038f : 0.056f, step = w / float(n);
         fitted(r, w, h, [&] {
             const auto road = [&](float y, const char* name, const char* time, Color c, bool all) {
@@ -2517,12 +2528,12 @@ class Deck : public RenderListener {
                 }
             };
             const float gy = h - ( m_tall ? 0.40f : 0.28f ), fy = gy - ( m_tall ? 0.52f : 0.38f );
-            road(gy, "GCC", "RocksDB in 19 minutes", of_gcc, true);
-            road(fy, "FTLC", "the same in 1.98 seconds", of_ftlc, false);
+            road(gy, "gcc", "the greeting with all of gamp in 219 seconds", of_gcc, true);
+            road(fy, "FTLC", "the same in 4.1 seconds", of_ftlc, false);
             // One stops at each station. The other has been there for a while.
             const float way = std::clamp(( t - 0.8f ) / 17, 0.0f, 1.0f) * float(n - 1), at_ = std::floor(way) + smooth(0.55f, 1, way - std::floor(way));
             const bool there = t > 1.5f;
-            stands(tortoise, ( 0.5f + at_ ) * step, gy + 0.11f, 0.17f, 1, "One more stop. I have to read <vector> again.", a, at_ < float(n - 1));
+            stands(tortoise, ( 0.5f + at_ ) * step, gy + 0.11f, 0.17f, 1, "One more stop. I am careful, and that takes time.", a, at_ < float(n - 1));
             stands(hare, mix(0.5f * step, ( float(n) - 0.5f ) * step, smooth(1.0f, 1.5f, t)), fy + 0.11f, 0.19f, 1, "What distance?", a, !there);
             // What comes of it
             const int across = 3;
@@ -2534,7 +2545,7 @@ class Deck : public RenderListener {
                 tell(gains[i].what, x + cw / 2, cy + ( m_tall ? 0.10f : 0.045f ), cw - 0.04f, 0.056f, ink, in, false, 1.15f, 0.5f);
             }
             float y = cy - ( m_tall ? 0.12f : 0.09f );
-            y = tell("Against GCC 16 at -O3, measured by its makers, Rysana. For x86-64, arm64, CUDA and WebAssembly, on Linux, macOS and Windows.", 0, y, w, m_tall ? 0.054f : 0.050f, ink, 0.86f * a, false, 1.3f) - 0.045f;
+            y = tell("Measured on this laptop at -O3, each on one thread; clang took 210 seconds. Speed is not correctness: see \"Two toolboxes\".", 0, y, w, m_tall ? 0.054f : 0.050f, ink, 0.86f * a, false, 1.3f) - 0.045f;
             const float cmd = write("curl -fsSL https://ftlc.sh | bash", 0.04f, y, 0.058f, ink, a, true);
             link("rysana.com/ftlc", "https://rysana.com/ftlc", m_tall ? 0.04f : cmd + 0.14f, m_tall ? y - 0.10f : y, 0.058f, of_gamp, a);
         }, 1);
@@ -3072,7 +3083,7 @@ class Deck : public RenderListener {
 
     void page_now(const Rect& r, float a) {
         struct Who { const char* name; const char* does; Color c; };
-        constexpr Who all[] = {{"gamp", "opens the window anywhere, and draws curves", of_gamp}, {"FTLC", "compiles all of it at once, in seconds", of_ftlc},
+        constexpr Who all[] = {{"gamp", "opens the window anywhere, and draws curves", of_gamp}, {"gcc, clang, FTLC", "the first two for what you ship, the third while you work", of_ftlc},
                                {"OpenJFX on gamp", "needs no GTK and no desktop, and works on a JVM as before", of_openjfx}, {"FTLC's plugin", "needs no JVM, where a quick start or a page counts", of_ftlc}};
         const float w = m_tall ? 1.60f : 2.88f, h = m_tall ? 2.05f : 1.30f, size = m_tall ? 0.62f : 0.80f;
         fitted(r, w, h, [&] {

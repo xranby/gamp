@@ -8,7 +8,11 @@ with each of these projects. "The greeting" is `NewYear2027` of gamp, or its sib
 |---|---|---|
 | one window | 30, 30, 12 and 35 s | estimates for this laptop, from power off. Measured: `systemd-analyze` says 7.1 s for its firmware, 1.9 s for the loader, 2.6 s for the kernel and 14.2 s until the login screen. Added: some 4 s to log in and start, and 5 s for a browser and the page. The bare console is the system image below: firmware, loader, and 2.5 s, which were measured in a virtual machine |
 | one window | 1, 1, 0.2 and 1.4 GB | estimates of all that is in use then. Measured: an empty browser has 353 MB, GNOME's shell 112 MB, this presentation 124 MB on the desktop and 46 MB in the system image |
-| FTLC: the Faster Than Light Compiler | all | by its makers: <https://rysana.com/ftlc>, read on 1 January 2027, to which <https://ftlc.sh>, its installer, refers. Nothing of that was measured here |
+| FTLC: another toolbox | 4.1, 219 and 210 s | `NewYear2027.cpp` with the 30 files of jaulib, Typecast2 and gamp that it needs, at `-O3`, without `ccache` and link-time optimization, each compiler on one thread of one core by `taskset`: FTLC (the middle of three), gcc 15.2 and clang 21.1 (once each). With all four threads FTLC takes 3.3 s. So threads are not what makes it quick. It reads each header once, where the others read them for each of 31 files, but that is only a part of it: `NewYear2027.cpp` alone takes gcc 47 s |
+| FTLC: another toolbox | 1.7 and 2.6 MB | the programs of that measurement, as they are; clang's has 2.2 MB |
+| Two toolboxes | 8 pictures | `NewYear2027 -shot` by these three programs, at the same eight moments, 1000x620: no pixel differs by more than 2 of 255, except in the line that says which compiler it was |
+| Two toolboxes | 14 of 82 | programs in `jaulib/test` that FTLC 0.6.1 with our changes refuses to compile, all with an error message. Two more need files that were not there. 62 pass. Of the other 4, `test_fileutils01` fails with gcc as well, as test files are missing; `test_functional2` fails in one case more than with gcc, as FTLC gives lambdas of different functions the same name, and `test_functional3` in as many; `test_math_mat4f_02_mul` did not end in 50 s, see the next row |
+| Two toolboxes | 3 times faster, 4 times slower | the best of five: `std::sort` of a million numbers 27 ms by FTLC, 87 by gcc and 79 by clang; four million products of jaulib's `Mat4f` 166, 56 and 44 ms. All results are the same to the bit |
 | What gamp added to FTLC 0.6.1 | 29 changes, 15 900 lines | `git log --oneline 0.6.1..ftlc-gamp-build` and `git diff --shortstat` of the same, at `0906f8a` |
 | FTLC: all at once | 2.1 and 84 s, 1.9 and 116 s | `NewYear2027` with all of gamp at `-O3`, from nothing and without `ccache`; gcc and Emscripten with 4 jobs. Once more a day later, on a busier and warmer computer: 2.9 and 108 s, 2.9 and 186 s |
 | FTLC: while you watch | milliseconds, KB | measured on your computer, each time |
@@ -35,8 +39,13 @@ with each of these projects. "The greeting" is `NewYear2027` of gamp, or its sib
 none differs by more than 2 of 255. The pictures of "Before and after" are those, and were taken from the running programs:
 `resources/demos/images/techstack`.
 
+gamp itself is Sven Göthel's, <https://jausoft.com/cgit/gamp.git/about/>, and is built by gcc, clang and Emscripten. This presentation, FTLC as one more
+compiler, and OpenJFX on gamp are experiments on a branch of it, and decide nothing for gamp. For a program that has to be right, such as one that
+measures, checks and keeps data, take gcc or clang, and run its tests with them.
+
 "Six layers" are a simplification. Below GTK there are more, and OpenJFX's other parts, such as media and web, are left out. OpenJFX on gamp
-still asks Pango and FreeType which glyphs a text has and where they go, on Linux. In a page a part in Java does that.
+has its fonts read by Typecast2. It asks Pango and FreeType only for Arabic, Devanagari and the like, and for fonts with PostScript outlines, if they are
+there, and fontconfig which fonts there are.
 
 "What is possible now" is about this stack. Others can do parts of it: GraalVM makes programs of Java without a JVM, servers show OpenJFX in a browser,
 and OpenJFX's own Monocle draws without a desktop.
