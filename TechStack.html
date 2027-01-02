@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>gamp - From many layers to one program</title>
+    <meta name="description" content="A presentation drawn by gamp: what becomes of the layers below a program with a window by gamp, OpenJFX on gamp and FTLC AOT for OpenJDK.">
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #f1f2f9; color: #0a0d45; font: 18px/1.6 Lato, "Helvetica Neue", sans-serif; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; display: block; }
+      #status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 1em; text-align: center; background: #f1f2f9; }
+      #status:empty { display: none; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" tabindex="0" aria-label="A presentation. The arrow keys turn them." oncontextmenu="event.preventDefault()"></canvas>
+    <div id="status" role="status">The presentation is loading&nbsp;...</div>
+    <script>
+      const canvas = document.getElementById('canvas'), say = text => { document.getElementById('status').textContent = text; };
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); say('The graphics were taken away. Please load the page again.'); });
+      var Module = {
+        canvas,
+        // ?-page&5&-auto are given to it as arguments.
+        arguments: location.search.slice(1).split('&').filter(Boolean).map(decodeURIComponent),
+        print: (...text) => console.log(...text), printErr: (...text) => console.warn(...text),
+        onRuntimeInitialized() { say(''); canvas.focus(); },
+        onAbort(what) { say('Sorry, it cannot run here: ' + what); }
+      };
+      if (!window.WebAssembly) say('Sorry, this browser has no WebAssembly.');
+    </script>
+    <script src="TechStack.js" onerror="say('Its program is missing: TechStack.js')"></script>
+  </body>
+</html>

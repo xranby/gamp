@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>gamp - Happy New Year 2027</title>
+    <meta name="description" content="A greeting for 2027 by gamp: a lotus on a pond, drawn by NURBS curves and WebAssembly.">
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #03040d; color: #fff; font: 300 18px/1.6 Lato, "Helvetica Neue", sans-serif; }
+      canvas { position: fixed; inset: 0; width: 100%; height: 100%; outline: none; display: block; }
+      #door { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2em; text-align: center; transition: opacity 1.2s; }
+      #door.open { opacity: 0; pointer-events: none; }
+      h1 { margin: 0; font-weight: 300; font-size: 3em; letter-spacing: .3em; padding-left: .3em; color: #ffcc73; }
+      button { font: inherit; color: #fff; background: #ffffff14; border: 1px solid #59d9e0; border-radius: 2em; padding: .6em 2.2em; cursor: pointer; }
+      button:hover, button:focus-visible { background: #59d9e044; outline: none; }
+      button:disabled { opacity: .5; cursor: default; }
+      a { color: #59d9e0; }
+      #film { position: fixed; left: 50%; top: 45%; width: min(90vw, calc(70vh * 16 / 9)); aspect-ratio: 16 / 9; transform: translate(-50%, -50%); border-radius: 2em; background: #03040d;
+        border: 2px solid #59d9e0; box-shadow: 0 0 60px #59d9e088, 0 0 160px #9e73ff66; animation: rise .7s ease-out; }
+      #film video, #film iframe { width: 100%; height: 100%; border: 0; border-radius: inherit; object-fit: contain; }
+      #film button { position: absolute; right: -.6em; top: -1em; padding: .1em .6em; background: #0a0d1e; font-size: 1.2em; }
+      @keyframes rise { from { transform: translate(25vw, -20vh) scale(.35); opacity: 0; border-radius: 50%; } }
+      small { opacity: .85; line-height: 2.2; }
+      kbd { font: inherit; color: #ffcc73; border: 1px solid #59d9e0; border-radius: .4em; padding: .1em .5em; margin-left: 1em; }
+    </style>
+  </head>
+  <body>
+    <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+    <div id="door">
+      <h1>gamp</h1>
+      <div id="status">A greeting for 2027 comes to you as WebAssembly&nbsp;...</div>
+      <button id="enter" disabled>enter, with music</button>
+      <small><kbd>H</kbd> history <kbd>D</kbd> what it really is <kbd>T</kbd> tunnel <kbd>G</kbd> greetings <kbd>M</kbd> music <kbd>F</kbd> whole display<br>
+        <a href="https://jausoft.com/cgit/gamp.git/about/">gamp, by Jausoft</a>, free software under the MIT License</small>
+    </div>
+    <script>
+      // The films in the history's bubbles. Nothing of them is asked for before somebody clicks.
+      window.memory = {
+        playing: false,
+        // Jausoft's server gives its films to its own pages only. But the programs they show are here, and one film may be shared.
+        here: { 'GraphShape01': 'example.html?GraphShapes01', 'SolInSpace': 'example.html?SolInSpace', 'CobraMK3-001': 'example.html?PrimitivesCobraMK3', 'JogAmp-2_5_0': 'films/20230818-JogAmp-2_5_0.mp4' },
+        own(url) { return Object.entries(this.here).find(([name]) => url.includes(name))?.[1]; },
+        // 0: elsewhere, 1: a film, 2: a program
+        kind(url) { const own = this.own(url); return own ? own.endsWith('.mp4') ? 1 : 2 : /youtube/.test(url) ? 1 : 0; },
+        open(url) {
+          this.close();
+          const box = document.createElement('div'), end = document.createElement('button'), id = /youtube\.com\/watch\?v=([\w-]+)/.exec(url), own = this.own(url), film = document.createElement(own?.endsWith('.mp4') ? 'video' : 'iframe');
+          box.id = 'film';
+          if (id) { film.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture'; film.allowFullscreen = true; film.referrerPolicy = 'strict-origin-when-cross-origin'; film.src = `https://www.youtube-nocookie.com/embed/${id[1]}?autoplay=1&rel=0`; }
+          else if (film.tagName === 'VIDEO') { film.controls = film.autoplay = film.playsInline = film.loop = true; film.src = own; }
+          else film.src = own;
+          film.title = 'A film from the history';
+          end.textContent = '\u00d7'; end.title = 'close'; end.onclick = () => this.close();
+          box.append(film, end); document.body.append(box); this.playing = true;
+        },
+        close() { document.getElementById('film')?.remove(); this.playing = false; canvas.focus(); }
+      };
+      // The music may only begin when somebody has clicked: so all begins then.
+      const canvas = document.getElementById('canvas'), door = document.getElementById('door'), enter = document.getElementById('enter'), words = document.getElementById('status');
+      const say = text => { words.textContent = text; };
+      canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); door.className = ''; say('The graphics were taken away. Please load the page again.'); });
+      var Module = {
+        canvas, noInitialRun: true,
+        // ?-nointro&-quiet&-detail&3 are given to it as arguments.
+        arguments: location.search.slice(1).split('&').filter(Boolean).map(decodeURIComponent),
+        print: (...text) => console.log(...text), printErr: (...text) => console.warn(...text),
+        onRuntimeInitialized() { say('It is here.'); enter.disabled = false; enter.focus(); },
+        onAbort(what) { door.className = ''; say('Sorry, it cannot run here: ' + what); }
+      };
+      enter.addEventListener('click', () => { door.className = 'open'; canvas.focus(); setTimeout(() => callMain(Module.arguments), 60); });
+      if (!window.WebAssembly) say('Sorry, this browser has no WebAssembly.');
+    </script>
+    <script src="NewYear2027.js" onerror="say('Its program is missing: NewYear2027.js')"></script>
+  </body>
+</html>

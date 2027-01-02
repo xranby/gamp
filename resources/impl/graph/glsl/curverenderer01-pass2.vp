@@ -1,0 +1,17 @@
+//Copyright (c) 2010-2025 Gothel Software e.K.
+
+#include uniforms.glsl
+#include attributes.glsl
+#include varyings.glsl
+
+void main(void)
+{
+    // gl_Position = gcu_PMVMatrix02[0] * gcu_PMVMatrix02[1] * vec4(gca_FboVertex, 1);
+    gl_Position = gcu_PMVMatrix02[0] * gcu_PMVMatrix02[1] * gca_FboVertex;
+
+#ifdef USE_FRUSTUM_CLIPPING
+    gcv_ClipCoord = (gcu_PMVMatrix02[1] * gca_FboVertex).xyz; // Mv
+#endif
+
+    gcv_FboTexCoord = gca_FboTexCoord;
+}

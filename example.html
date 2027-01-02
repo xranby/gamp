@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>gamp example</title>
+    <style>html, body { margin: 0; height: 100%; overflow: hidden; background: #03040d; } canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; outline: none; }</style>
+  </head>
+  <body>
+    <canvas id="canvas" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
+    <script>
+      // example.html?NAME runs only the example NAME, in all of the page: so do the bubbles in NewYear2027's history.
+      const name = location.search.slice(1).replace(/\W/g, ''), script = document.createElement('script');
+      document.title = name + ' by gamp';
+      var Module = { canvas: document.getElementById('canvas') };
+      script.src = name + '.js';
+      document.body.append(script);
+    </script>
+  </body>
+</html>
