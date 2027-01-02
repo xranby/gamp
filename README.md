@@ -222,6 +222,7 @@ Following debug presets are defined in `CMakePresets.json`
     leaves them out
   - on a Core i7-5600U `NewYear2027` with all of gamp takes `ftlc` 2.1 seconds and `gcc` 84, and as a web page 1.9 and `emscripten` 116,
     each at `-O3`, without `ccache`, and the latter two with 4 jobs
+  - an addition for quick changes: `gcc`, `clang` and `emscripten` stay the reference, and are to be used for releases
 - `release-ftlc-arm64`
   - inherits from `release-ftlc`
   - cross-builds the library and all examples for arm64 Linux, without tests
@@ -355,6 +356,10 @@ you all the options. The interesting ones are detailed below:
 See [jaulib CMake variables](https://jausoft.com/cgit/jaulib.git/about/README.md#cmake_variables) for details.
 
 <a name="unit_testing"></a>
+
+### JogAmp on gamp
+`ports/newt` has a driver for NEWT, JogAmp's window toolkit, whose windows and events are gamp's, and `scripts/build-jogamp-ftlc.sh` builds GlueGen, JOGL and
+NEWT with the `ftlc` submodule. Their tests are a thorough check of both: see [its README](ports/newt/README.md).
 
 ### Unit Testing
 *TBD*

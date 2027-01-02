@@ -1,0 +1,17 @@
+diff --git a/src/newt/classes/com/jogamp/newt/NewtFactory.java b/src/newt/classes/com/jogamp/newt/NewtFactory.java
+index e7574360b..7558be2fd 100644
+--- a/src/newt/classes/com/jogamp/newt/NewtFactory.java
++++ b/src/newt/classes/com/jogamp/newt/NewtFactory.java
+@@ -92,7 +92,11 @@ public class NewtFactory {
+      */
+     public static void setWindowIcons(final IOUtil.ClassResources cres) { defaultWindowIcons = cres; }
+ 
+-    public static Class<?> getCustomClass(final String packageName, final String classBaseName) {
++    /** Property <code>newt.driver</code> names another package for NEWT's driver, while the native window type stays as it is. */
++    private static final String customDriver = PropertyAccess.getProperty("newt.driver", true);
++
++    public static Class<?> getCustomClass(final String typePackageName, final String classBaseName) {
++        final String packageName = null != customDriver ? customDriver : typePackageName;
+         Class<?> clazz = null;
+         final String clazzName;
+         if(packageName!=null && classBaseName!=null) {
