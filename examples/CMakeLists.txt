@@ -116,14 +116,6 @@ if(GAMP_EXAMPLES_WEB)
     list(TRANSFORM WEB_TESS_INCLUDES PREPEND "-I")
     separate_arguments(WEB_FLAGS UNIX_COMMAND "${CMAKE_CXX_FLAGS_${ONE_PASS_CONFIG}}")
     file(MAKE_DIRECTORY ${WEB_DIR})
-    # TechStack has a compiler in its page: ftlc, compiled by itself to WebAssembly. That takes a minute, and 1.5 GB of memory.
-    set(FTLC_DIR ${PROJECT_SOURCE_DIR}/ftlc)
-    add_custom_command(OUTPUT ${WEB_DIR}/ftlc.wasm
-        COMMAND ${FTLC_WASM} -std=c++23 -O2 -w -Wl,-s -DFTL_ARCH_WASM32 -DFTL_OS_WASI -I${FTLC_DIR}/src -I${FTLC_DIR}/build/cross/wasm32/gen
-                ${FTLC_DIR}/src/unity.cpp -o ${WEB_DIR}/ftlc.wasm
-        DEPENDS ${FTLC_WASM} ftlc-wasm
-        COMMENT "Compiling ftlc to WebAssembly by itself" VERBATIM)
-    configure_file(${WEB_SRC}/ftlc_compiler.js ${WEB_DIR}/ftlc_compiler.js COPYONLY)
     file(GLOB_RECURSE WEB_RESOURCES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/resources/*)
     foreach(name ${BASENAMES_IDIOMATIC_TARGETS})
         set(page ${WEB_DIR}/${name})
@@ -147,11 +139,7 @@ if(GAMP_EXAMPLES_WEB)
             COMMAND ${CMAKE_COMMAND} -DAPP_NAME=${name} -DHTML=${html} -DGLUE=${WEB_SRC}/ftlc_web.js -DRESOURCES=${PROJECT_SOURCE_DIR}/resources
                     -DTO=${WEB_DIR} -P ${PROJECT_SOURCE_DIR}/cmake/ftlc_web_page.cmake
             DEPENDS ${html} ${WEB_SRC}/ftlc_web.js ${PROJECT_SOURCE_DIR}/cmake/ftlc_web_page.cmake ${WEB_RESOURCES} VERBATIM)
-        set(compiler "")
-        if(${name} STREQUAL TechStack)
-            set(compiler ${WEB_DIR}/ftlc.wasm)
-        endif()
-        add_custom_target(${name}-web ALL DEPENDS ${page}.wasm ${page}.js ${page}.html ${compiler})
+        add_custom_target(${name}-web ALL DEPENDS ${page}.wasm ${page}.js ${page}.html)
     endforeach()
     configure_file(${WEB_SRC}/index.html ${WEB_DIR}/index.html COPYONLY)
     configure_file(${WEB_SRC}/example.html ${WEB_DIR}/example.html COPYONLY)

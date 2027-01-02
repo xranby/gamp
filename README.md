@@ -255,17 +255,15 @@ time the story begins again.
   in `dist/openjfx-ftlc`, which the build target `openjfx-ftlc` makes
 
 ### A presentation of the stack
-The example `TechStack` tells what becomes of the layers below a program with a window: by gamp, by FTLC, by OpenJFX on gamp, and by FTLC's
-plugin for OpenJDK, step by step until only gamp is left. It is drawn by gamp, and its pages do what they tell of: a letter to come close to,
-an umbrella to fold, compilers that race at the speed that was measured, and formulas that FTLC compiles while the picture moves. Animals
-help, and say something if they are poked.
+The example `TechStack` tells what becomes of the layers below a program with a window: by gamp, by OpenJFX on gamp, and by FTLC AOT for
+OpenJDK, step by step until only gamp is left. It is drawn by gamp, and its pages do what they tell of: a letter to come close to, and an
+umbrella to fold. Animals help, and say something if they are poked.
 - left and right, a click, a swipe or the dots below turn the pages; up, down and the wheel change what a page shows, and space does what its
   blue line says; `A`, or `-auto`, goes on by itself, `F` takes the whole display, and Escape ends it
-- `1` is casual, `2` is advanced, and `3` is for experts, with the real plumbing of the running program; so is `-level N`
+- `1` is advanced, and `2` is for experts, with the real plumbing of the running program; so is `-level N`
 - run `build/release-ftlc/examples/TechStack`; `-page N` begins at that page
 - for the web: `cmake --build --preset release-ftlc --target TechStack-web`, then `python3 -m http.server` in `build/release-ftlc/web`, and
-  `TechStack.html`, or `TechStack.html?-page&9&-level&3`. There FTLC itself is in the page: it compiles itself to WebAssembly for that, which takes
-  a minute and 1.5 GB of memory. `web/ftlc_compiler.js` runs it in a worker, and other pages can use it, too
+  `TechStack.html`, or `TechStack.html?-page&9&-level&2`.
 - `examples/Umbrella.cpp` is the small program of its page "One source, told again": the same as `resources/demos/source/Umbrella.java`, which is
   for OpenJFX, in C++ with only gamp
 - [where its numbers and pictures are from](doc/TechStack.md)
@@ -307,7 +305,7 @@ code compiled by the `ftlc` submodule. The result is one jar for the class path 
   `dist/openjfx-ftlc-linux-arm64`; `-DGAMP_OPENJFX_ARCH=amd64`, `aarch64` or `all` chooses for `openjfx-ftlc`
 - `-DGAMP_OPENJFX_ARM64_COMPILER=ON`, or `--compiler`, adds `ftlc` as an arm64 program, to compile with on the arm64 computer
 - `scripts/build-openjfx-ftlc.sh natives jar` does only the native code again, in seconds
-- OpenJFX applications can be compiled ahead of time by `ftlc`'s java plugin, without a JVM: to a program by `tools/gamp/aot/build.sh` in OpenJFX's
+- OpenJFX applications can be compiled ahead of time by FTLC AOT for OpenJDK, the plugin `java` of `ftlc`, without a JVM: to a program by `tools/gamp/aot/build.sh` in OpenJFX's
   source, and to a web page by `tools/gamp/aot/web.sh`, which uses `web/` and `scripts/bootstrap-ftlc-wasm.sh --java` of `gamp`
 - on x86-64 Linux; needs a JDK 25 and for Gradle one of 17 to 24 (`openjdk-25-jdk`, `openjdk-21-jdk`), `pkg-config`, `libgtk-3-dev`, `libxtst-dev`,
   `libpango1.0-dev`, `libfreetype-dev`, `libsdl2-dev`, `libgles-dev`, `libegl-dev`, `libgl-dev`, `libx11-dev`; no arm64 packages

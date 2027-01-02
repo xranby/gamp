@@ -9,8 +9,8 @@
  * you can obtain one at https://opensource.org/license/mit/.
  */
 
-// A presentation: what becomes of the many layers below a program with a window by gamp, by FTLC, by OpenJFX on gamp, and by
-// FTLC's plugin for OpenJDK, step by step. It is drawn by gamp itself, and its pages do what they tell of, where that is possible.
+// A presentation: what becomes of the many layers below a program with a window by gamp, by OpenJFX on gamp, and by
+// FTLC AOT for OpenJDK, step by step. It is drawn by gamp itself, and its pages do what they tell of, where that is possible.
 //
 // Left and right, a click, a finger that swipes, or a dot below turn the pages. Up and down, or the wheel, change what a page shows, and
 // space does what its blue line says. 1, 2 and 3 tell the story, how it works as well, and show the real plumbing of this very program.
@@ -22,7 +22,6 @@
 // Where the numbers are from: doc/TechStack.md
 
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -34,7 +33,6 @@
 #include <map>
 #include <memory>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include <sys/stat.h>
@@ -83,9 +81,7 @@ constexpr Color of_system{0.70f, 0.73f, 0.82f}, of_others{0.47f, 0.40f, 0.58f}, 
 //
 
 namespace measured {
-    struct Build { const char* name; float seconds; bool ftlc; };
-    constexpr Build builds[] = {{"FTLC", 2.1f, true}, {"gcc", 84, false}, {"FTLC", 1.9f, true}, {"Emscripten", 116, false}};
-    constexpr float first_picture[4] = {1.51f, 0.26f, 0.10f, 0.62f};    // seconds, of the small umbrella: on the JVM, by FTLC's java plugin, by gamp alone, and that in a page
+    constexpr float first_picture[4] = {1.51f, 0.26f, 0.10f, 0.62f};    // seconds, of the small umbrella: on the JVM, by FTLC AOT, by gamp alone, and that in a page
     constexpr float memory[3] = {384, 248, 82};            // MB, of the greeting: and by gamp alone
     constexpr float pictures[5] = {30, 26, 12, 103, 40};  // a second, of the greeting, with nothing that holds them back: and in a page, by gamp alone, and that in a page
     constexpr float most[3] = {860, 900, 7100};           // pictures a second, of the small umbrella
@@ -242,198 +238,6 @@ bool within(const std::vector<Contour>& contours, float x, float y) {
     }
     return turns != 0;
 }
-
-//
-// A formula, and FTLC at work on it
-//
-
-typedef void (*Flow)(float* xy, int n, float t);
-
-#define EACH_DOT(...) \
-    for(int i = 0; i < n; ++i) { \
-        const float u = (float(i) + 0.5f) / float(n), r = std::sqrt(u), a = float(i) * 2.39996323f; \
-        float x = 0, y = 0; \
-        __VA_ARGS__ \
-        (void)a, (void)r; \
-        xy[2 * i] = x, xy[2 * i + 1] = y; \
-    }
-/** As text, and as a function for where FTLC cannot be started. */
-#define FORMULA(name, first, second) {name, {#first, #second}, [](float* xy, int n, float t) { using std::sin; using std::cos; EACH_DOT(first second) }}
-
-struct Formula { const char* name; const char* lines[2]; Flow flow; };
-const Formula formulas[] = {
-    FORMULA("Jellyfish", float w = u < 0.55f ? 0 : (u - 0.55f) / 0.45f; float p = 1 + 0.1f * sin(2 * t); float c = (int)(3.6f * cos(a)) / 3.0f;,
-            x = w > 0 ? 0.6f * p * c + 0.07f * sin(9 * w - 3 * t + 4 * c) : p * r * cos(a); y = w > 0 ? 0.1f - 1.05f * w : 0.1f + r / p * sin(a) * sin(a);),
-    FORMULA("Sunflower", x = r * cos(a + t / 9);, y = r * sin(a + t / 9);),
-    FORMULA("Galaxy", float w = a - t / 4 + 0.35f * sin(2 * a - t / 2 + 6 * r);, x = r * cos(w); y = 0.6f * r * sin(w);),
-    FORMULA("Rose", float k = cos(2.5f * a) * (0.85f + 0.15f * r);, x = k * cos(a + t / 7); y = k * sin(a + t / 7);),
-    FORMULA("Water", x = 2 * u - 1;, y = 0.5f * sin(a) * r + 0.18f * sin(7 * u + t) + 0.09f * cos(17 * u - t);),
-};
-constexpr int formula_count = int(std::size(formulas));
-
-#if defined(__EMSCRIPTEN__)
-/** FTLC itself is in the page, in a worker of it: see web/ftlc_compiler.js. What it makes is called by the page, too. */
-class Compiler {
-    bool m_busy = false;
-    int m_slot = 0;
-    double m_ms = 0;
-    long m_bytes = 0;
-    std::string m_code;
-
-    template<int slot>
-    static void made(float* xy, int n, float t) {
-        char code[128];
-        snprintf(code, sizeof(code), "return Module.ftlc.flow(%d, %lu, %d, %.6f)", slot, (unsigned long)reinterpret_cast<uintptr_t>(xy), n, double(t));  // NOLINT
-        ftlc_web_js(code);
-    }
-
-  public:
-    void find(const char*) {}
-    static bool there() { return EM_ASM_INT({ return Module.ftlc && Module.ftlc.progress >= 1 ? 1 : 0 }) != 0; }
-    /** Less than zero if it does not come. */
-    static float loaded() { return float(EM_ASM_DOUBLE({ if (!Module.ftlc) return -1; Module.ftlc.load(); return Module.ftlc.progress })); }
-    bool busy() const { return m_busy; }
-    double milliseconds() const { return m_ms; }
-    long bytes() const { return m_bytes; }
-    const std::string& code() const { return m_code; }
-    void compile(const Formula& f) {
-        if( !there() || m_busy ) {
-            return;
-        }
-        m_busy = true;
-        m_slot = 1 - m_slot;
-        const std::string source = std::string("#include <math.h>\\n#define sin sinf\\n#define cos cosf\\nstatic float xy[8000];\\n__attribute__((export_name('flow'))) float* flow(int n, float t) {"
-            " for (int i = 0; i < n; ++i) { float u = (i + 0.5f) / n, r = sqrtf(u), a = i * 2.39996323f, x = 0, y = 0; ") + f.lines[0] + " " + f.lines[1] + " xy[2 * i] = x; xy[2 * i + 1] = y; } return xy; }";
-        std::string script = "Module.ftlc.start(" + std::to_string(m_slot) + ", `" + source + "`.replace(/'flow'/, '\"flow\"'))";
-        emscripten_run_script(script.c_str());
-    }
-    Flow ready() {
-        const int state = m_busy ? EM_ASM_INT({ return Module.ftlc.state() }) : 1;
-        if( state > 0 ) {
-            return nullptr;
-        }
-        m_busy = false;
-        m_ms = state < 0 ? -1 : EM_ASM_DOUBLE({ return Module.ftlc.ms });
-        m_bytes = EM_ASM_INT({ return Module.ftlc.bytes });
-        return state < 0 ? nullptr : m_slot ? made<1> : made<0>;
-    }
-};
-#else
-/** Compiles a formula to a library, in a thread of its own, and loads it. */
-class Compiler {
-    std::string m_ftlc, m_dir;
-    std::thread m_thread;
-    std::atomic_bool m_done = false;
-    bool m_busy = false;
-    int m_count = 0;
-    double m_ms = 0;
-    long m_bytes = 0;
-    std::string m_code;
-
-    std::string file(const char* end) const { return m_dir + "/flow" + std::to_string(m_count) + end; }
-
-  public:
-    ~Compiler() {
-        if( m_thread.joinable() ) {
-            m_thread.join();
-        }
-        if( m_busy ) {
-            ::unlink(file(".c").c_str());
-            ::unlink(file(".so").c_str());
-        }
-        if( !m_dir.empty() ) {
-            ::rmdir(m_dir.c_str());
-        }
-    }
-    /** By the environment variable FTLC, in gamp's directory or on the PATH. */
-    void find(const char* program) {
-        std::vector<std::string> places;
-        if( const char* e = getenv("FTLC") ) {
-            places.emplace_back(e);
-        }
-        std::string dir(program);
-        for(int i = 0; i < 5; ++i) {
-            const size_t slash = dir.rfind('/');
-            dir = slash == std::string::npos ? "." : dir.substr(0, slash);
-            places.push_back(dir + "/ftlc/build/bin/ftlc");
-        }
-        const std::string path = getenv("PATH") ? getenv("PATH") : "";
-        for(size_t at = 0; at < path.size(); ) {
-            const size_t end = std::min(path.find(':', at), path.size());
-            places.push_back(path.substr(at, end - at) + "/ftlc");
-            at = end + 1;
-        }
-        const auto there = std::find_if(places.begin(), places.end(), [](const std::string& p) { return ::access(p.c_str(), X_OK) == 0; });
-        char name[] = "/tmp/gamp-stack-XXXXXX";
-        if( there != places.end() && ::mkdtemp(name) ) {
-            m_ftlc = *there;
-            m_dir = name;
-        }
-    }
-    bool there() const { return !m_dir.empty(); }
-    bool busy() const { return m_busy; }
-    /** How much of it is here: in a page it comes when it is wanted. */
-    static float loaded() { return 1; }
-    /** Of the last one; less than zero if that failed. */
-    double milliseconds() const { return m_ms; }
-    long bytes() const { return m_bytes; }
-    /** The first bytes of the machine code, where they are in the memory of this program */
-    const std::string& code() const { return m_code; }
-
-    void compile(const Formula& f) {
-        if( !there() || m_busy ) {
-            return;
-        }
-        m_busy = true;
-        m_done = false;
-        ++m_count;
-        std::ofstream(file(".c")) << "#include <math.h>\n#define sin sinf\n#define cos cosf\n"
-            "__attribute__((visibility(\"default\"))) void flow(float *xy, int n, float t) {\n"
-            "  for (int i = 0; i < n; ++i) {\n"
-            "    float u = (i + 0.5f) / n, r = sqrtf(u), a = i * 2.39996323f, x = 0, y = 0;\n    " << f.lines[0] << ' ' << f.lines[1] << "\n"
-            "    xy[2 * i] = x; xy[2 * i + 1] = y;\n  }\n}\n";
-        const std::string command = "'" + m_ftlc + "' -O2 -shared '" + file(".c") + "' -o '" + file(".so") + "'";
-        m_thread = std::thread([this, command] {
-            const auto begin = std::chrono::steady_clock::now();
-            const int rc = std::system(command.c_str()); // NOLINT
-            m_ms = rc == 0 ? std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - begin).count() : -1;
-            m_done = true;
-        });
-    }
-    /** The function, once, when it is ready. Its library stays loaded until the end, as it may be in use. */
-    Flow ready() {
-        if( !m_busy || !m_done ) {
-            return nullptr;
-        }
-        m_busy = false;
-        m_thread.join();
-        Flow flow = nullptr;
-        if( m_ms >= 0 ) {
-            struct stat st{};
-            m_bytes = ::stat(file(".so").c_str(), &st) == 0 ? long(st.st_size) : 0;
-            void* const lib = SDL_LoadObject(file(".so").c_str());
-            flow = lib ? reinterpret_cast<Flow>(SDL_LoadFunction(lib, "flow")) : nullptr;  // NOLINT
-            if( flow ) {
-                const unsigned char* const at = reinterpret_cast<const unsigned char*>(SDL_LoadFunction(lib, "flow"));  // NOLINT
-                char s[32];
-                snprintf(s, sizeof(s), "%p:", reinterpret_cast<const void*>(at));
-                m_code = s;
-                for(int i = 0; i < 24; ++i) {
-                    snprintf(s, sizeof(s), " %02x", unsigned(at[i]));
-                    m_code += s;
-                }
-            } else {
-                fprintf(stderr, "%s\n", SDL_GetError());
-                m_ms = -1;
-            }
-        }
-        ::unlink(file(".c").c_str());
-        ::unlink(file(".so").c_str());
-        return flow;
-    }
-};
-
-#endif
 
 //
 // Shaders
@@ -631,67 +435,58 @@ struct Mesh {
 // The pages
 //
 
-enum Page { opening, intro, before, window, curves, fold, faster, race, toolboxes, live, branch, shared, on_gamp, no_jvm, reached, by_name, only_gamp, rewritten, steps, compare, prices, possible, uses, device, homes, licenses, now, credits, pages };
-enum Level { casual, advanced, expert };
+enum Page { opening, intro, before, replaced, window, curves, fold, on_gamp, no_jvm, reached, by_name, only_gamp, rewritten, steps, compare, prices, possible, uses, device, homes, licenses, now, credits, pages };
+enum Level { advanced, expert, levels };
 enum Kind { own, side, full };
 
-struct PageText { const char* title; const char* text; const char* more; const char* does; float seconds; Level from; Kind kind; };
+struct PageText { const char* title; const char* text; const char* more; const char* does; float seconds; Kind kind; };
 constexpr PageText page_texts[pages] = {
-    {"", "", "", nullptr, 20, casual, own},
-    {"", "", "", nullptr, 16, casual, own},
+    {"", "", "", nullptr, 37, own},
+    {"", "", "", nullptr, 38, own},
     {"What a window stands on",
      "An OpenJFX application on Linux, as it usually comes. Each layer says what it is on its left side, and what compiled it on its right side.",
-     "GTK opens the window. FreeType makes pixels of the letters. HotSpot, the JVM, compiles the application while it runs.", nullptr, 16, casual, side},
+     "GTK opens the window. FreeType makes pixels of the letters. The JVM compiles the application while it runs. The GPU is no program: it is the electronics that draw.", nullptr, 22, side},
+    {"gamp takes the place of two layers", "GTK opens the window, and FreeType makes pixels of the letters. gamp does both: it opens the window, and lets the GPU draw the letters from their curves.",
+     "All that is above stays, and so do Linux and the GPU below.", "space shows it again", 24, full},
     {"gamp: one window, wherever one is", "The same C++ source opens a window on a desktop, has all of a console, or fills a web page.",
-     "SDL2 and OpenGL ES 2 are all it asks for.", nullptr, 14, casual, full},
+     "SDL2 and OpenGL ES 2 are all it asks for.", nullptr, 19, full},
     {"gamp: a letter is its curves", "One letter, twice. The left half was made of pixels once. The right half is drawn from its curves by the GPU, each time anew: it is sharp at any size.",
-     "gamp cuts the outline into triangles. Those at its edge carry a curve, and the GPU decides for each pixel on which side of it that is.", "space shows its triangles", 20, casual, side},
+     "gamp cuts the outline into triangles. Those at its edge carry a curve, and the GPU decides for each pixel on which side of it that is.", "space shows its triangles", 27, side},
     {"gamp: how to fold an umbrella", "A gamp is an umbrella, and this one is made of 24 curves. While it folds all of them change, and gamp cuts them into triangles anew for each picture.",
-     "Only the points that pull at the curves are computed. How smooth it looks at the end is the GPU's work.", "space folds and opens it, or pull at it", 22, casual, side},
-    {"FTLC: another toolbox", "A young compiler for C and C++. One process turns the sources into a finished program. gamp does not need it, and can be built by it.",
-     "No header is read again and again. There are no object files, no assembler and no linker.", "space starts again", 20, casual, full},
-    {"FTLC: all at once", "A greeting is compiled with all of gamp, in a replay at the speed that was measured.",
-     "FTLC reads all the sources and writes the program: no object files, and no linker.", "space goes to the end", 20, casual, full},
-    {"Two toolboxes, one source", "gamp is C++ for any compiler. Which one to take depends on what has to be right, and on who waits.",
-     "", nullptr, 22, casual, full},
-    {"FTLC: while you watch", "1500 dots follow this formula.", "FTLC makes a library of it, which the program loads. The picture goes on meanwhile.", "space compiles the next", 20, casual, side},
-    {"What gamp added to FTLC 0.6.1", "gamp uses a branch of FTLC: release 0.6.1 of 1 January 2027, and 30 changes on top of it, with 18 800 new lines.",
-     "", nullptr, 20, casual, full},
-    {"How FTLC shares libraries", "A program can have its libraries in itself, have them loaded before it begins, or open one when it needs it.",
-     "FTLC compiles what it has the source of. A library that exists already, such as SDL2 or a graphics driver, is loaded by the system.", nullptr, 20, advanced, full},
-    {"Step one: OpenJFX on gamp", "gamp takes the place of GTK for the window, the keys and the mouse, and draws all letters as curves. The application stays as it is.",
-     "Typecast2, which is in gamp, reads the fonts. One jar serves x86-64 and arm64, and it needs no desktop: a Linux console is enough.", nullptr, 16, casual, side},
-    {"Step two: one program", "FTLC's plugin reads the source of the application, of OpenJFX and of OpenJDK's library, and compiles them with gamp to one program. No JVM is needed.",
-     "What is left of the JVM is small: a collector for the memory, threads, and exceptions. The pictures are the same, to the pixel.", nullptr, 16, casual, side},
-    {"Only what is reached", "The plugin begins at main and follows each call. What nobody calls is not compiled.", "", nullptr, 16, casual, full},
-    {"What is found by its name", "A JVM can look up a class by its name while it runs. The plugin has to know such names before: they are written in a list.",
-     "", "space asks for another name", 20, advanced, full},
+     "Only the points that pull at the curves are computed. How smooth it looks at the end is the GPU's work.", "space folds and opens it, or pull at it", 30, side},
+    {"Step one: OpenJFX on gamp", "The same application, moved onto gamp: the window, the keys, the mouse and all letters are gamp's now. No line of it changes.",
+     "Typecast2, which is in gamp, reads the fonts. One jar serves x86-64 and arm64, and it needs no desktop: a Linux console is enough.", nullptr, 22, side},
+    {"Step two: one program", "FTLC AOT for OpenJDK compiles the application, OpenJFX and OpenJDK's library ahead of time, with gamp, to one program. No JVM is needed.",
+     "What is left of the JVM is small: a collector for the memory, threads, and exceptions. The pictures are the same, to the pixel.", nullptr, 22, side},
+    {"Only what is reached", "FTLC AOT begins at main and follows each call. What nobody calls is not compiled.", "", nullptr, 22, full},
+    {"What is found by its name", "A JVM can look up a class by its name while it runs. FTLC AOT has to know such names before: they are written in a list.",
+     "", "space asks for another name", 27, full},
     {"Step three: directly on gamp", "Your application opens its window by gamp, and draws with it. Nothing is between them: no toolkit, no library of a language, no JVM.",
-     "One can get here one view after the other, as native methods are compiled into the same program. This presentation is such a program: 1.9 MB.", nullptr, 16, casual, side},
+     "One can get here one view after the other, as native methods are compiled into the same program. This presentation is one: 1.5 MB.", nullptr, 22, side},
     {"One source, told again", "The same small program twice: an umbrella that counts how often it is pressed. Each color is the same thought on both sides.",
-     "OpenJFX brings a scene that draws itself. With only gamp the program draws, and has the shader and the letters in its own source.", "space presses it", 22, casual, full},
+     "OpenJFX brings a scene that draws itself. With only gamp the program draws, and has the shader and the letters in its own source.", "space presses it", 30, full},
     {"Step by step to only gamp", "No step has to be the last, and each one pays for itself. This is the same greeting each time, on a system of its own.",
-     "Between the last two, one view after the other can become C++ that gamp draws, while the rest stays: native methods are compiled into the same program.", nullptr, 20, casual, full},
-    {"Before and after", "Real pictures. Move the line between them.", "", "space shows the next pair", 24, casual, full},
-    {"What it gives, and what it takes", "OpenJFX draws a full scene faster on a warm JVM, where its threads run side by side: those of the plugin take turns. Only gamp is the fastest, as the GPU does the work.",
-     "", nullptr, 20, casual, full},
-    {"What is possible now", "", "", nullptr, 20, casual, full},
-    {"Who gains what", "", "", nullptr, 22, casual, full},
+     "Between the last two, one view after the other can become C++ that gamp draws, while the rest stays: native methods are compiled into the same program.", nullptr, 27, full},
+    {"Before and after", "Real pictures. Move the line between them.", "", "space shows the next pair", 32, full},
+    {"What it gives, and what it takes", "OpenJFX draws a full scene faster on a warm JVM, where its threads run side by side: those of FTLC AOT take turns. Only gamp is the fastest, as the GPU does the work.",
+     "", nullptr, 27, full},
+    {"What is possible now", "", "", nullptr, 27, full},
+    {"Who gains what", "", "", nullptr, 30, full},
     {"A device of its own", "A kernel, one small program that starts first, and the application. No login, no desktop, no package manager to look after.",
-     "", "space boots again", 22, casual, full},
-    {"One source, four homes", "The greeting for OpenJDK, one file for all of them:", "", nullptr, 16, casual, full},
-    {"Before you ship it: licenses", "", "", nullptr, 22, casual, full},
-    {"The stack now", "", "", nullptr, 24, casual, full},
-    {"", "", "", nullptr, 60, casual, own},
+     "", "space boots again", 30, full},
+    {"One source, four homes", "The greeting for OpenJDK, one file for all of them:", "", nullptr, 22, full},
+    {"Before you ship it: licenses", "", "", nullptr, 30, full},
+    {"The stack now", "", "", nullptr, 32, full},
+    {"", "", "", nullptr, 81, own},
 };
-constexpr const char* level_names[] = {"casual", "advanced", "expert"};
+constexpr const char* level_names[] = {"advanced", "expert"};
 
 constexpr const char* web_gamp = "https://jausoft.com/cgit/gamp.git/about/";
 constexpr const char* web_pages = "https://xranby.github.io/gamp/";
 
 struct Options {
     std::string shot;
-    int page = 0, level = casual;
+    int page = 0, level = advanced;
     float time = 20, knob = -1;
     bool toggle = false, automatic = false, poke = false;
 };
@@ -700,20 +495,6 @@ struct Rect { float x, y, w, h; };
 
 /** A card of text: on the pages that have many */
 struct Card { const char* title; const char* text; Color c; };
-constexpr Card branch_cards[] = {
-    {"Shared libraries", "Programs load them, and FTLC makes them, on Linux for x86-64 and arm64. So gamp finds SDL2 and the driver of the GPU.", of_gamp},
-    {"The java plugin", "Compiles Java 25 ahead of time, with OpenJDK's library, threads and a collector, from source or from jars: one program, and no JVM.", of_ftlc},
-    {"OpenJFX applications", "They need reflection, native methods and resources. The pictures are the same as on a JVM.", of_openjfx},
-    {"And as web pages", "The same applications as WebAssembly. Each thread is a stack that the browser puts aside.", of_others},
-    {"All of OpenJDK 25", "HotSpot with its C2 and all collectors, and the libraries: java, javac, jar and jshell run with them.", of_java},
-    {"FTLC as a library", "libftlcjit.so has its optimizer and code generator, for programs that make code while they run.", ink}};
-constexpr Card toolbox_cards[] = {
-    {"gcc, clang, Emscripten", "are the reference: for what you ship, and for what measures, checks and keeps data. Decades of use have found most of their mistakes.", of_gamp},
-    {"FTLC", "is for the way there: change, compile, look, and again. It is young, and an addition, not a replacement.", of_ftlc},
-    {"Asked three times", "FTLC, gcc and clang drew the same eight pictures of the greeting. No pixel differs, but where each names itself.", Color{0.20f, 0.62f, 0.30f}},
-    {"What FTLC cannot do yet", "14 of 82 test programs of jaulib do not compile with it. It says so, which is better than a wrong program.", of_others},
-    {"Faster, and slower", "Its programs sorted 3 times faster than clang's, and multiplied matrices 4 times slower. Measure your own.", of_java},
-    {"What only FTLC does here", "OpenJFX without a JVM, and a compiler in the running program. gamp itself never asks for it.", of_openjfx}};
 constexpr Card use_cards[] = {
     {"A kiosk, a machine, an instrument", "has a system of its own that is there in seconds, and nothing to log in to. Compiled, or only gamp.", of_gamp},
     {"A tool that starts many times a day", "is there in a quarter of a second, and not after one and a half. Compiled, with no line changed.", of_ftlc},
@@ -736,8 +517,6 @@ struct Change { const char* what; const char* before; const char* now; };
 constexpr Change changes[] = {
     {"OpenJFX in a web page", "a server runs it, and the browser shows it", "the page runs it by itself: 6 MB to load"},
     {"One jar for all Linux", "a build for desktops, and others for devices", "the same jar on a desktop, a console, and arm64"},
-    {"Compile all of it again", "84 seconds by gcc, with 4 jobs", "2 seconds by FTLC, while you work on it"},
-    {"Compile while it runs", "an interpreter, or a large library", "a whole C compiler, even in a web page"},
     {"A system on a card", "314 MB of files, and a service for everything", "16 MB for a Raspberry Pi 3, and 13 to boot it"},
     {"A letter that grows", "pixels, made anew for each size", "the same triangles, from a dot to a wall"},
 };
@@ -770,7 +549,6 @@ class Deck : public RenderListener {
     Options m_options;
     Builder m_builder;
     std::unique_ptr<Font> m_font, m_bold;
-    Compiler m_compiler;
     Program m_curve, m_dot, m_picture, m_round;
     float m_fur = 0.05f, m_shine = 0.10f;    // of what is round
     std::map<std::string, Mesh> m_texts;
@@ -787,8 +565,10 @@ class Deck : public RenderListener {
     std::string m_renderer, m_version, m_driver;
     float m_now = 0, m_time = 0, m_page_time = 0, m_still = 9;
     float m_frame_ms = 16;
+    std::string m_numbers[2];               // of the pictures, as shown until then
+    float m_numbers_until = 0;
     int m_draws = 0, m_drawn = 0, m_draws_shown = 0, m_drawn_shown = 0;
-    int m_page = intro, m_from = -1, m_level = casual;
+    int m_page = intro, m_from = -1, m_level = advanced;
     bool m_auto = false, m_toggled[pages] = {};
     int m_presses = 0;
     float m_pressed_for = 9;
@@ -810,15 +590,10 @@ class Deck : public RenderListener {
     float m_poked_time = 99;
     int m_animal = 0;                       // the next on this page
 
-    int m_formula = 0;
-    static constexpr int dots = 1500;
-    Flow m_flow = formulas[0].flow, m_flow_before = formulas[0].flow;
-    float m_flow_time = 9;
-    std::vector<float> m_xy = std::vector<float>(size_t(dots) * 2), m_xy_before = m_xy;
-    std::string m_libraries;                // that the system has loaded for this program
+    float m_picked_time = 9;
 
     /** A layer of the stack: it goes to where the page has it. */
-    enum Layer { system, gtk, pixels, curves_, vm, openjfx, application, layers };
+    enum Layer { hardware, system, gtk, pixels, curves_, vm, openjfx, application, layers };
     struct Place { float y = 0, there = 0, x = 0; };
     Place m_layers[layers];
     float m_fused = 0;                      // how much they are one
@@ -847,12 +622,11 @@ class Deck : public RenderListener {
     Deck(Options o) : RenderListener(RenderListener::Private()), m_options(std::move(o)) {
         m_level = m_options.level;
         m_page = m_options.page;
-        while( m_page > 0 && page_texts[m_page].from > m_level ) { m_level = page_texts[m_page].from; }
         m_auto = m_options.automatic;
         m_knob[curves] = m_shown[curves] = 1.2f;
     }
 
-    bool prepare(const char* program) {
+    bool prepare() {
         const std::string own_font = gamp::resolve_asset("fonts/freefont/FreeSansBold.ttf");
         const auto load = [&](std::unique_ptr<Font>& to, const char* name) {
             for(const std::string& path : {getenv("GAMP_OWN_FONT") ? std::string() : std::string("/usr/share/fonts/truetype/lato/") + name, own_font}) {
@@ -869,7 +643,6 @@ class Deck : public RenderListener {
             fprintf(stderr, "no font\n");
             return false;
         }
-        m_compiler.find(program);
         return true;
     }
 
@@ -906,16 +679,12 @@ class Deck : public RenderListener {
         m_dome = filled({dome()});
         glGenBuffers(1, &m_moving);
         letter();
-        libraries();
         place(1000);
         glDisable(GL_DEPTH_TEST);
         if( !m_options.shot.empty() ) {
             if( m_options.knob >= 0 ) { m_knob[m_page] = m_shown[m_page] = m_options.knob; }
             m_toggled[m_page] = m_options.toggle;
-            m_formula = live == m_page && m_options.knob >= 0 ? int(m_options.knob) % formula_count : 0;
-            if( live == m_page ) { m_compiler.compile(formulas[m_formula]); m_flow = formulas[m_formula].flow; }
-            while( m_compiler.busy() && !take_flow() ) { SDL_Delay(5); }
-            m_flow_time = 9;
+            m_picked_time = 9;
             for(int i = 0; i < int(m_options.time * 30); ++i) { update(1.0f / 30); }
             if( m_options.poke ) { m_poked = 0, m_poked_time = 1; }
         }
@@ -955,7 +724,7 @@ class Deck : public RenderListener {
             case VKeyCode::VK_UP: change(1); break;
             case VKeyCode::VK_DOWN: change(-1); break;
             case VKeyCode::VK_SPACE: toggle(); break;
-            case VKeyCode::VK_1: case VKeyCode::VK_2: case VKeyCode::VK_3: tune(k == VKeyCode::VK_1 ? casual : k == VKeyCode::VK_2 ? advanced : expert); break;
+            case VKeyCode::VK_1: case VKeyCode::VK_2: tune(k == VKeyCode::VK_1 ? advanced : expert); break;
             case VKeyCode::VK_A: m_auto = !m_auto; break;
             case VKeyCode::VK_P: poke(0); break;
             case VKeyCode::VK_F: {
@@ -1024,8 +793,6 @@ class Deck : public RenderListener {
         } else if( fold == m_page ) {
             m_pulled = true;
             m_knob[fold] = std::clamp(m_knob[fold] - by * 0.15f, 0.0f, 1.0f);
-        } else if( live == m_page ) {
-            choose(m_formula + ( by > 0 ? 1 : formula_count - 1 ));
         } else if( compare == m_page || by_name == m_page ) {
             m_knob[m_page] += by > 0 ? 1 : 2;
         }
@@ -1048,17 +815,8 @@ class Deck : public RenderListener {
         return ( compare == m_page || fold == m_page ) && m_mouse_x > m_slider.x - 0.03f && m_mouse_x < m_slider.x + m_slider.w + 0.03f && m_mouse_y > m_slider.y && m_mouse_y < m_slider.y + m_slider.h;
     }
 
-    void tune(int level) {
-        m_level = level;
-        if( page_texts[m_page].from > m_level ) {
-            turn(1);
-        }
-    }
-    void turn(int by) {
-        int to = m_page + by;
-        while( to > 0 && to < pages && page_texts[to].from > m_level ) { to += by; }
-        go(to);
-    }
+    void tune(int level) { m_level = level; }
+    void turn(int by) { go(m_page + by); }
     void go(int to) {
         to = std::clamp(to, 0, pages - 1);
         if( to == m_page ) {
@@ -1069,18 +827,14 @@ class Deck : public RenderListener {
         m_page_time = 0;
         m_toggled[to] = false;
         m_poked = -1;
-        if( live == to ) {
-            choose(m_formula);
-        }
     }
     void toggle() {
         switch( m_page ) {
-            case live: choose(m_formula + 1); break;
-            case compare: case by_name: m_knob[m_page] += 1; m_split = 0.5f; m_page_time = std::max(1.0f, m_page_time); m_flow_time = 0; break;
+            case compare: case by_name: m_knob[m_page] += 1; m_split = 0.5f; m_page_time = std::max(1.0f, m_page_time); m_picked_time = 0; break;
             case rewritten: ++m_presses; m_pressed_for = 0; break;
-            case device: case faster: m_page_time = 0.7f; break;
+            case device: case replaced: m_page_time = 0.7f; break;
             case fold: m_pulled = true; m_knob[fold] = m_knob[fold] > 0.5f ? 0.0f : 1.0f; break;
-            case curves: case race: m_toggled[m_page] = !m_toggled[m_page]; break;
+            case curves: m_toggled[m_page] = !m_toggled[m_page]; break;
             default: turn(1); break;
         }
     }
@@ -1089,61 +843,18 @@ class Deck : public RenderListener {
         m_poked_time = 0;
     }
 
-    void choose(int formula) {
-        if( m_compiler.busy() ) {
-            return;
-        }
-        m_formula = formula % formula_count;
-        if( m_compiler.there() ) {
-            m_compiler.compile(formulas[m_formula]);
-        } else {
-            go_by(formulas[m_formula].flow);
-        }
-    }
-    void go_by(Flow f) {
-        m_flow_before = m_flow;
-        m_flow = f;
-        m_flow_time = 0;
-    }
-    bool take_flow() {
-        if( Flow f = m_compiler.ready() ) {
-            go_by(f);
-            return true;
-        }
-        if( !m_compiler.busy() && m_compiler.milliseconds() < 0 && m_flow != formulas[m_formula].flow ) {
-            go_by(formulas[m_formula].flow);  // what was compiled with this program
-        }
-        return false;
-    }
-    /** What the system's loader has put into this program: Linux tells. */
-    void libraries() {
-        std::ifstream maps("/proc/self/maps");
-        std::vector<std::string> all;
-        for(std::string l; std::getline(maps, l); ) {
-            const size_t at = l.rfind('/');
-            if( at != std::string::npos && l.find(".so", at) != std::string::npos && std::find(all.begin(), all.end(), l.substr(at + 1)) == all.end() ) {
-                all.push_back(l.substr(at + 1));
-            }
-        }
-        if( all.empty() ) {
-            m_libraries = "This program has none: what it is made of is all in it.";
-            return;
-        }
-        m_libraries = "This program now has " + std::to_string(all.size()) + " of them: ";
-        for(size_t i = 0; i < all.size() && m_libraries.size() < 260; ++i) { m_libraries += all[i].substr(0, all[i].find(".so")) + " "; }
-        m_libraries += "...";
-    }
 
     //
     // The stack
     //
 
-    static constexpr float thick = 0.135f, apart = 0.185f, tower_wide = 1.34f, tower_high = 1.49f;
+    static constexpr float thick = 0.135f, apart = 0.185f, tower_wide = 1.34f, tower_high = 1.675f;
     enum State { usual, with_gamp, one, alone };
+    static constexpr float intro_step = 9.5f;  // seconds for each of them in the intro: one change at a time, and time to read
     State state() const {
         switch( m_page ) {
             // The intro tells it all, again and again.
-            case intro: return m_page_time < 1 || std::fmod(m_page_time, 12.0f) < 4.6f ? usual : std::fmod(m_page_time, 12.0f) < 8.4f ? one : alone;
+            case intro: { const float at = std::fmod(m_page_time, 4 * intro_step); return State(int(at / intro_step)); }
             case before: return usual;
             case on_gamp: return with_gamp;
             case only_gamp: return alone;
@@ -1151,17 +862,17 @@ class Deck : public RenderListener {
         }
     }
     static Place wanted(Layer l, State s) {
-        static constexpr int at[4][layers] = {{0, 1, 2, -1, 3, 4, 5}, {0, -1, -1, 1, 2, 3, 4}, {0, -1, -1, 1, 2, 3, 4}, {0, -1, -1, 1, -1, -1, 2}};
+        static constexpr int at[4][layers] = {{0, 1, 2, 3, -1, 4, 5, 6}, {0, 1, -1, -1, 2, 3, 4, 5}, {0, 1, -1, -1, 2, 3, 4, 5}, {0, 1, -1, -1, 2, -1, -1, 3}};
         Place p;
         const int level = at[s][l];
         p.there = level < 0 ? 0 : 1;
         p.x = level < 0 ? ( curves_ == l ? -0.5f : 0.5f ) : 0;
-        p.y = level < 0 ? ( curves_ == l ? apart : 1.5f * apart ) : s >= one && level > 0 ? apart + float(level - 1) * thick : float(level) * apart;
+        p.y = level < 0 ? ( curves_ == l ? 2.0f : 2.5f ) * apart : s >= one && level > 1 ? 2 * apart + float(level - 2) * thick : float(level) * apart;
         return p;
     }
     void place(float dt) {
         const State s = state();
-        const float k = 1 - std::exp(-dt * 5.0f);
+        const float k = 1 - std::exp(-dt * ( intro == m_page ? 1.7f : 3.5f ));
         for(int l = 0; l < layers; ++l) {
             const Place to = wanted(Layer(l), s);
             m_layers[l].x = mix(m_layers[l].x, to.x, k);
@@ -1200,7 +911,8 @@ class Deck : public RenderListener {
     static Look look(Layer l, State s) {
         const bool all = s >= one;
         switch( l ) {
-            case system: return {"Linux, the GPU", "gcc", of_system, of_gcc};
+            case hardware: return {"The GPU", "hardware", mix(of_gcc, ink, 0.55f), mix(of_gcc, ink, 0.70f)};
+            case system: return {"Linux", "gcc", of_system, of_gcc};
             case gtk: return {"GTK", "gcc", of_others, of_gcc};
             case pixels: return {"FreeType's pixels", "gcc", of_others, of_gcc};
             case curves_: return {"gamp", "FTLC", of_gamp, of_ftlc};
@@ -1220,7 +932,7 @@ class Deck : public RenderListener {
                     k.by_color = mix(of_gcc, of_ftlc, m_fused);
                 }
                 // In the intro they come down one after the other.
-                const float fall = intro == m_page ? 1 - smooth(0.25f + 0.28f * float(l), 0.85f + 0.28f * float(l), m_page_time) : 0;
+                const float fall = intro == m_page ? 1 - smooth(0.3f + 0.50f * float(l), 1.3f + 0.50f * float(l), m_page_time) : 0;
                 plate(tower_wide / 2 + m_layers[l].x, 0.215f + m_layers[l].y + thick + 3.4f * fall * fall, 1, k.what, k.by, k.c, k.by_color, smooth(0.02f, 0.9f, m_layers[l].there));
             }
         }, 0, 0.5f);
@@ -1240,17 +952,16 @@ class Deck : public RenderListener {
         m_time += dt;
         m_page_time += dt;
         m_still += dt;
-        m_flow_time += dt;
+        m_picked_time += dt;
         m_poked_time += dt;
         m_pressed_for += dt;
         // After a while one of them says something by itself.
-        if( m_poked < 0 && intro < m_page && credits != m_page && by_name != m_page && faster != m_page && prices != m_page && m_page_time > 3.2f && m_page_time - dt <= 3.2f ) { poke(0); }
+        // One of them begins to talk, but not where it would cover what is to be read.
+        if( m_poked < 0 && side != page_texts[m_page].kind && intro < m_page && credits != m_page && by_name != m_page && prices != m_page && m_page_time > 3.2f && m_page_time - dt <= 3.2f ) { poke(0); }
         // In a page it may have come meanwhile.
-        if( live == m_page && !m_compiler.busy() && 0 == m_compiler.bytes() && m_compiler.milliseconds() >= 0 && m_compiler.there() && Compiler::loaded() >= 1 ) { m_compiler.compile(formulas[m_formula]); }
         place(dt);
         if( fold == m_page && !m_pulled ) { m_knob[fold] = std::fmod(m_page_time, 9.0f) > 4.5f ? 1.0f : 0.0f; }
         for(int i = 0; i < pages; ++i) { m_shown[i] = mix(m_shown[i], m_knob[i], 1 - std::exp(-dt * 5)); }
-        take_flow();
         if( ( m_auto || ( opening == m_page && m_options.shot.empty() ) ) && m_page_time > page_texts[m_page].seconds ) {
             m_page == pages - 1 ? go(opening) : turn(1);
         }
@@ -1434,11 +1145,11 @@ class Deck : public RenderListener {
         return y;
     }
     /** What changes with each picture: letter by letter, as those are kept. */
-    float count(const std::string& s, float x, float y, float size, Color c, float alpha, float align = 0) {
+    float count(const std::string& s, float x, float y, float size, Color c, float alpha, float align = 0, bool bold = true) {
         float w = 0;
-        for(const char q : s) { w += text(std::string(1, q), true).width * size; }
+        for(const char q : s) { w += text(std::string(1, q), bold).width * size; }
         x -= align * w;
-        for(const char q : s) { x = write(std::string(1, q), x, y, size, c, alpha, true); }
+        for(const char q : s) { x = write(std::string(1, q), x, y, size, c, alpha, bold); }
         return x;
     }
     void points(const std::vector<Point>& all, float x, float y, float size, Color first, Color second, float alpha) {
@@ -1830,7 +1541,6 @@ class Deck : public RenderListener {
         }
         if( m_said.alpha <= 0.02f ) { return; }
         const float size = m_tall ? 0.072f : 0.056f, most = m_tall ? 1.2f : 0.95f, a = 1;
-        if( race == m_page ) { m_said.at.x += 0.85f, m_said.at.y -= 0.22f; }
         push(m_said.at.x, m_said.at.y, m_said.alpha, m_said.alpha);
         push(-m_said.at.x, -m_said.at.y, 1, 1);
         const std::vector<std::string>& lines = wrapped(m_said.what, most / size, false);
@@ -1931,7 +1641,7 @@ class Deck : public RenderListener {
         m_said = {};
         m_frame = Frame();
         m_frames.clear();
-        const float storm = opening == m_page ? 1 - smooth(5.6f, 7.4f, m_page_time) : 0;
+        const float storm = opening == m_page ? 1 - smooth(5.6f, 7.4f, told(m_page_time)) : 0;
         const float dark = opening == m_page ? 0.86f * storm : credits == m_page ? smooth(0, 0.8f, m_page_time) : credits == m_from ? 1 - smooth(0, 0.8f, m_page_time) : 0;
         const Color ground = mix(paper, Color{0.02f, 0.02f, 0.10f}, dark);
         glViewport(0, 0, m_width, m_height);
@@ -1972,7 +1682,7 @@ class Deck : public RenderListener {
         // The same tower goes from page to page: it comes from the right and leaves there. One could see through it if it faded.
         const auto has = [](int q) { return before == q || on_gamp == q || no_jvm == q || only_gamp == q || intro == q; };
         if( own == texts.kind ) {
-            opening == p ? page_opening(a, t) : intro == p ? page_intro(body, a) : page_credits(a, t);
+            opening == p ? page_opening(a, told(t), t / slower) : intro == p ? page_intro(body, a) : page_credits(a, t);
             return;
         }
         float y = half_height() - ( m_tall ? 0.24f : 0.26f );
@@ -1992,7 +1702,7 @@ class Deck : public RenderListener {
         if( side == texts.kind ) {
             if( m_tall ) {
                 // What is under the words, and then the picture
-                const float part = curves == p || live == p ? 0.27f : fold == p ? 0.14f : 0;
+                const float part = curves == p ? 0.27f : fold == p ? 0.14f : 0;
                 under = {body.x, body.y + ( 1 - part ) * main.h, main.w, part * main.h - 0.04f};
                 main.h *= 1 - part;
             } else {
@@ -2018,32 +1728,22 @@ class Deck : public RenderListener {
                     // Above the tower, if there is room
                     const float y_ = r.y + r.w / tower_wide * ( tower_high - 0.20f ), room = r.y + r.h - y_;
                     if( room > 0.35f && before != p ) {
-                        const float size = std::min(0.9f * room, 0.50f);
+                        const float size = std::min(( no_jvm == p ? 0.9f : 0.68f ) * room, 0.50f);
                         if( on_gamp == p || only_gamp == p ) { stands(duck, l.left + 0.30f, y_, size, 1, "A gamp is an old word for a large umbrella, after Mrs Gamp in a novel by Charles Dickens.", a); }
-                        else { stands(duke_naps, l.left + 0.28f, y_, size, 1, "No JVM to run today? Then I have time for a nap. All that I was written for is still in there.", a); }
+                        else { stands(duke_naps, l.left + 0.28f, y_, size, 1, "No JVM to run today? Then I have time for a nap.", a); }
                     }
                 } else {
                     if( on_gamp == p ) { stands(duck, l.left + 0.24f, body.y, 0.44f, 1, "A gamp is an old word for a large umbrella, after Mrs Gamp in a novel by Charles Dickens.", a); }
                     if( before == p ) { stands(fox, l.left + 0.28f, body.y, 0.40f, 1, "Layers. Like an onion. Somebody always cries when they have to be updated.", a); }
                     if( only_gamp == p ) { stands(duck, l.left + 0.26f, body.y, 0.46f, 1, "Keep calm, and carry a gamp.", a); stands(snail, l.left + 0.86f, body.y, 0.28f, 1, "You travel light. I like that.", a, true); }
-                    if( no_jvm == p ) { stands(duke_naps, l.left + 0.24f, body.y, 0.42f, 1, "No JVM to run today? Then I have time for a nap. All that I was written for is still in there.", a); stands(hare, l.left + 0.80f, body.y, 0.34f, 1, "Much startup. Very quick. Wow.", a, true); }
+                    if( no_jvm == p ) { stands(duke_naps, l.left + 0.24f, body.y, 0.42f, 1, "No JVM to run today? Then I have time for a nap.", a); stands(hare, l.left + 0.80f, body.y, 0.34f, 1, "Much startup. Very quick. Wow.", a, true); }
                 }
                 break;
             }
+            case replaced: page_replaced(main, a, t); break;
             case window: page_window(main, a, t); break;
             case curves: page_curves(under, main, a); break;
             case fold: page_fold(under, main, a); break;
-            case faster: page_faster(main, a, t); break;
-            case race: page_race(main, a, t); break;
-            case toolboxes: cards(main, toolbox_cards, int(std::size(toolbox_cards)), m_tall ? 1 : 3, a, t); break;
-            case live: page_live(under, main, a); break;
-            case branch: {
-                // Where it is from, and below that what it is
-                link("github.com/xranby/ftlc", "https://github.com/xranby/ftlc", main.x, main.y + 0.02f, 0.062f, of_gamp, a);
-                cards({main.x, main.y + 0.13f, main.w, main.h - 0.13f}, branch_cards, int(std::size(branch_cards)), m_tall ? 1 : 3, a, t);
-                break;
-            }
-            case shared: page_shared(main, a, t); break;
             case reached: page_reached(main, a, t); break;
             case by_name: page_by_name(main, a, t); break;
             case rewritten: page_rewritten(main, a, t); break;
@@ -2062,43 +1762,55 @@ class Deck : public RenderListener {
 
     /** What the program really is and does just now. Returns how high that is. */
     float plumbing(int p, float a, const Layout& l) {
-        char s[400];
-        snprintf(s, sizeof(s), "%.1f ms a picture, %d draw calls, %d triangles, %d x %d pixels", double(m_frame_ms), m_draws_shown, m_drawn_shown, m_width, m_height);
-        std::string all(s);
+        // What changes is set letter by letter, and now and then: to cut a new text into triangles takes longer than all else in a picture.
+        if( m_time > m_numbers_until || m_numbers[0].empty() ) {
+            char s[200];
+            snprintf(s, sizeof(s), "%.1f ms a picture, %d draw calls, ", double(m_frame_ms), m_draws_shown);
+            m_numbers[0] = s;
+            snprintf(s, sizeof(s), "%d triangles, %d x %d pixels", m_drawn_shown, m_width, m_height);
+            m_numbers[1] = s;
+            m_numbers_until = m_draws_shown > 0 ? m_time + 0.5f : 0;
+        }
+        const std::string numbers = "#";
+        std::string all = numbers;
         switch( p ) {
-            case intro: all += " — " + m_version + ", " + m_renderer + ". Nothing here is a picture or a video: each letter and each animal is drawn from its outline, again for each frame."; break;
+            case intro: all += m_version + ", " + m_renderer + ". Nothing here is a picture or a video: each letter and each animal is drawn from its outline, again for each frame."; break;
             case before: case on_gamp: all = on_gamp == p ? "glass.platform=gamp: MonoclePlatformFactory makes a GampPlatform. Its thread waits in SDL_PollEvent and hands over keys, pointer and sizes. For text, CurveText gives each outline that Typecast2 reads to gamp once, and nDraw(fbo, width, height, jobs) draws from then on."
-                                              : "libgtk-3, libgdk-3 and libX11 for the window; libfreetype and libpangoft2 for text; libjvm.so, libjava.so and a folder of class files, which the interpreter runs until C1 and C2 have compiled them. Each comes with its own version and its own updates."; break;
-            case window: all += " — SDL_GetCurrentVideoDriver() = " + m_driver + ", " + m_version + ", " + m_renderer; break;
-            case curves: all += ". The fragment shader has u and v of the curve's triangle, and f = v - u (1 - u): outside is where f > 0. One step of the screen in f, by dFdx and dFdy, makes the edge soft: clamp(0.5 - f / length(grad f), 0, 1)."; break;
-            case fold: all += ". For each panel on this side: OutlineShape, moveTo, three times quadTo, closePath, getTriangles(). Then one buffer with x, y, u and v of each corner goes to the GPU. The far side bends over itself as seen from here, which no outline can say: it is a net of plain triangles, and not in these numbers."; break;
-            case faster: all = "taskset -c 2, so that no compiler has more than one thread: NewYear2027.cpp with jaulib, Typecast2 and gamp, 31 files, at -O3: FTLC 4.1 s, gcc 15.2 219 s, clang 21 210 s. With all 4 threads FTLC takes 3.3 s, so threads are not the reason. That it reads each header once is a part of it, but the largest file alone takes gcc 47 s. Its makers, Rysana, name larger numbers, which were not checked here."; break;
-            case toolboxes: all = "NewYear2027 -shot, compiled at -O3 by FTLC 0.6.1, gcc 15.2 and clang 21: no pixel differs by more than 2 of 255 in eight pictures of 620 000. One million numbers by std::sort: 27, 87 and 79 ms; four million products of Mat4f: 166, 56 and 44 ms; the results are the same to the bit. Of the 14 programs six stumble over a class with a std::mutex, and three over jaulib's own functions."; break;
-            case branch: all = "git diff --shortstat 0.6.1..ftlc-gamp-build: 115 files, 18 783 lines added and 214 removed, of which three in four are in plugins/java. Shared libraries took a dynamic section, relocations, versions of symbols, and errno, malloc and dlopen that are the system's. HotSpot's 687 files found most of the corrections to C++: names before ::, overloaded member templates, and headers that a second file reads again."; break;
-            case race: all = "ftlc -O3 -DNDEBUG -I.. NewYear2027.cpp gamp.cpp gamp_gl.cpp ... charstring.cpp -lSDL2 -lGLESv2 -o NewYear2027. One process, one pass: parse, lower, optimize across all sources, and write ELF. Nothing is kept for the next time: it starts from nothing each time."; break;
-            case live: all = !m_compiler.code().empty() ? "ftlc -O2 -shared flow.c -o flow.so, then dlopen and dlsym. The function begins at " + m_compiler.code() : "FTLC was compiled to WebAssembly by itself: 27 MB, 9 MB as sent. It runs in a worker of this page with files in memory, and writes a module, which the page instantiates. Its 2 x 1500 numbers are copied from the one memory to the other."; break;
-            case shared: all = m_libraries + " A call goes by the procedure linkage table, which ld.so fills before main (BIND_NOW). A function pointer that a library gets leads to a stub, and that to an entry by the system's calling convention."; break;
+                                              : "libgtk-3, libgdk-3 and libX11 for the window; libfreetype and libpangoft2 for text; libjvm.so, libjava.so and a folder of class files, which the interpreter runs until the JVM has compiled them. Each comes with its own version and its own updates."; break;
+            case window: all += "SDL_GetCurrentVideoDriver() = " + m_driver + ", " + m_version + ", " + m_renderer; break;
+            case curves: all += "The fragment shader has u and v of the curve's triangle, and f = v - u (1 - u): outside is where f > 0. One step of the screen in f, by dFdx and dFdy, makes the edge soft: clamp(0.5 - f / length(grad f), 0, 1)."; break;
+            case fold: all += "For each panel on this side: OutlineShape, moveTo, three times quadTo, closePath, getTriangles(). Then one buffer with x, y, u and v of each corner goes to the GPU. The far side bends over itself as seen from here, which no outline can say: it is a net of plain triangles, and not in these numbers."; break;
             case no_jvm: all = "Objects have a number for their class, and a table by that number finds the method. The collector marks and sweeps: it looks at the stacks and registers word by word, and knows the references in each object exactly. Threads are the system's, and hand one lock to each other."; break;
             case reached: all = "From main: direct calls, and for each call of a virtual method those of all classes that are made somewhere reachable. Lambdas become classes, generics are erased, strings are constants in the program. The result is one C++ file: 40 103 KB for the greeting."; break;
             case by_name: all = "//// reflect app.Plugin <init> start     becomes a row in method_table[]: {class number, \"start\", \"()V\", address}. Class.forName compares names with a table of all classes that are in the program. //// resource app/images puts the files in as bytes, and getResource finds them there."; break;
             case steps: all = "FTLC_JAVA_NATIVE=view.cpp ftlc-plugins -include ftlc_jni.h view.cpp Main.java -o app: a native method Java_View_draw is called directly, without a library to load. It can use the same gamp, the same window and the same OpenGL ES context as the rest."; break;
-            case rewritten: all = "resources/demos/source/Umbrella.java and examples/Umbrella.cpp, here without what is between. Of the 189 lines of C++ 58 are what OpenJFX has in itself: two shaders, and the way from a glyph to its curves. Of 256 000 pixels 10 differ by more than a quarter. java plugin: Umbrella.java compiled by FTLC's java plugin, with OpenJFX, without a JVM. Medians of nine starts; proportional set size."; break;
+            case rewritten: all = "resources/demos/source/Umbrella.java and examples/Umbrella.cpp, here without what is between. Of the 189 lines of C++ 58 are what OpenJFX has in itself: two shaders, and the way from a glyph to its curves. Of 256 000 pixels 10 differ by more than a quarter. FTLC AOT: Umbrella.java compiled ahead of time by FTLC AOT for OpenJDK, with OpenJFX, without a JVM. Medians of nine starts; proportional set size."; break;
             case compare: all = "SDL_VIDEODRIVER=offscreen, 1280 x 800, at the same moment of the greeting. The JVM's picture and that of the program by FTLC differ in 0 of 1 024 000 pixels. That of gamp alone is another program with the same story, in C++."; break;
             case prices: all = "Core i7-5600U, HD Graphics 5500, offscreen, the processor at 2.6 to 3.1 GHz for its heat: medians of nine starts, and of the seconds' rates for pictures. A display shows 60 of them, so 900 is time left for the application. Why OpenJFX is slower here: in 16 of 24 samples its QuantumRenderer was in glTexSubImage2D, handing over rows of gradients, and waited. gamp's greeting has them in its shaders."; break;
-            case possible: case uses: all += ". All numbers of this presentation, and how they were measured: doc/TechStack.md in gamp."; break;
+            case possible: case uses: all += "All numbers of this presentation, and how they were measured: doc/TechStack.md in gamp."; break;
             case device: all = "Kernel 7.0 with -initrd. /init is 65 KB: it mounts proc, sys and dev, loads virtio-gpu and virtio_input, writes what udev would have written to /run/udev/data, and starts /bin/app. libLLVM, 150 MB, is only linked: a stand-in with its names takes its place."; break;
             case homes: all = "x86-64 and arm64 by the same C++ from the plugin. In a page: WebAssembly with JavaScript Promise Integration for threads, a collector that reads linear memory, WebGL 2 with a framebuffer of its own, and fonts by Typecast2 as elsewhere."; break;
-            case licenses: all = "SPDX: MIT; Apache-2.0 OR MIT; GPL-2.0-only WITH Classpath-exception-2.0; OFL-1.1; Zlib; LGPL-2.1-or-later. Files of HotSpot itself are GPL-2.0-only without the exception: FTLC's plugin has nothing of them in a program."; break;
-            case now: all += " — this is one C++ file of 3000 lines, and gamp."; break;
+            case licenses: all = "SPDX: MIT; Apache-2.0 OR MIT; GPL-2.0-only WITH Classpath-exception-2.0; OFL-1.1; Zlib; LGPL-2.1-or-later. Files of the JVM itself are GPL-2.0-only without the exception: FTLC AOT has nothing of them in a program."; break;
+            case now: all += "This is one C++ file of 2800 lines, and gamp."; break;
             default: break;
         }
         const float size = m_tall ? 0.056f : 0.044f, pad = 0.035f;
-        const std::vector<std::string>& lines = wrapped(all, ( l.width - 2 * pad ) / size, false);
-        const float h = float(lines.size()) * 1.36f * size + 2 * pad - 0.01f;
+        const bool live = all[0] == numbers[0];
+        if( live ) { all.erase(0, 1); }
+        const float above = !live ? 0.0f : m_tall ? 2.0f : 1.0f;
+        static const std::vector<std::string> none;
+        const std::vector<std::string>& lines = all.empty() ? none : wrapped(all, ( l.width - 2 * pad ) / size, false);
+        const float h = ( above + float(lines.size()) ) * 1.36f * size + 2 * pad - 0.01f;
         push(0, ( 1 - a ) * -0.3f, 1, 1);
         area(l.left, l.bottom, l.width, h, ink, 1);
         area(l.left, l.bottom, 0.012f, h, of_ftlc, 1);
         float y = l.bottom + h - pad - 0.8f * size;
+        if( live ) {
+            const float end = count(m_numbers[0], l.left + pad, y, size, mix(white, paper, 0.5f), 1, 0, false);
+            if( m_tall ) { y -= 1.36f * size; }
+            count(m_numbers[1], m_tall ? l.left + pad : end, y, size, mix(white, paper, 0.5f), 1, 0, false);
+            y -= 1.36f * size;
+        }
         for(const std::string& line_ : lines) { write(line_, l.left + pad, y, size, mix(white, paper, 0.5f), 1); y -= 1.36f * size; }
         pop();
         return h + 0.05f;
@@ -2112,15 +1824,13 @@ class Deck : public RenderListener {
         y -= 2.15f * big;
         float x = write("gamp", left, y, size, of_gamp, a, true);
         x = write(",  ", x, y, size, ink, a);
-        x = write("FTLC", x, y, size, of_ftlc, a, true);
-        x = write(",  ", x, y, size, ink, a);
         write("OpenJFX on gamp", x, y, size, of_openjfx, a, true);
-        write("and OpenJDK without a JVM", left, y - 1.4f * size, size, ink, a);
+        write("FTLC AOT for OpenJDK", write("and  ", left, y - 1.4f * size, size, ink, a), y - 1.4f * size, size, of_ftlc, a, true);
         y -= 3.3f * size;
         // How deep one wants to go
-        constexpr const char* more[] = {"the story", "how it works, too", "the real plumbing"};
-        const float gap = 0.04f, bw = ( w - 2 * gap ) / 3, bh = m_tall ? 0.25f : 0.20f;
-        for(int i = 0; i < 3; ++i) {
+        constexpr const char* more[] = {"how it works", "the real plumbing, too"};
+        const float gap = 0.04f, bw = ( w - gap ) / 2, bh = m_tall ? 0.25f : 0.20f;
+        for(int i = 0; i < levels; ++i) {
             const float bx = left + float(i) * ( bw + gap );
             const bool on = m_level == i;
             box(bx, y - bh + 0.06f, bw, bh, on ? ink : white, a);
@@ -2131,18 +1841,29 @@ class Deck : public RenderListener {
         y -= bh + 0.02f;
         write(m_tall ? "Swipe to go on. Poke the animals." : "The arrow keys or a click at the arrow go on. Poke the animals.", left, y, 0.74f * size, ink, 0.75f * a);
         const float stage = y - 0.10f;
+        // What changes, in words
+        const auto step = [&](float x, float at, float letters) {
+            constexpr const char* steps_[] = {"As it usually is: seven layers", "gamp takes the place of GTK and FreeType", "FTLC AOT makes one program of it", "Or only gamp, and your application"};
+            constexpr Color colors[] = {ink, of_gamp, of_ftlc, of_gamp};
+            const float since = std::fmod(m_page_time, intro_step);
+            const int s = state();
+            write(steps_[s], x, at, letters, colors[s], a * smooth(0.1f, 0.7f, since) * ( 1 - smooth(intro_step - 0.4f, intro_step, since) ), true, 0.5f);
+        };
         if( m_tall ) {
-            tower({r.x + 0.42f, r.y + 0.02f, r.w - 0.42f, std::min(stage - r.y, 1.35f)});
-            star_whale(r.x + 0.35f, stage - 0.16f, 0.30f, 0.9f * a);
+            const float high = std::min(stage - r.y - 0.14f, 1.35f);
+            tower({r.x + 0.42f, r.y + 0.02f, r.w - 0.42f, high});
+            step(r.x + r.w / 2, r.y + 0.08f + std::min(high, ( r.w - 0.42f ) / tower_wide * tower_high), 0.062f);
+            star_whale(r.x + 0.35f, stage - 0.30f, 0.30f, 0.9f * a);
         } else {
             const float away = ( 1 - a ) * ( half_width() + 0.2f );
-            tower({0.08f + away, r.y, r.x + r.w - 0.08f, 2 * half_height() - 0.34f - ( r.y + half_height() - 0.16f )});
+            tower({0.08f + away, r.y, r.x + r.w - 0.08f, 2 * half_height() - 0.34f - ( r.y + half_height() )});
+            step(( 0.08f + r.x + r.w ) / 2 + away, half_height() - 0.25f, 0.066f);
         }
         // They go by, one after the other, to see what this is.
         const float span = 2 * half_width() + 1.2f;
         constexpr Animal who[] = {duck, snail, penguin, tortoise, fox, duke_waves};
         constexpr const char* says[] = {"A gamp is an old word for a large umbrella, after Mrs Gamp in a novel by Charles Dickens.", "I am not slow. I carry a whole system.", "I come along wherever there is a kernel.",
-                                        "I was compiled by gcc. Meet me again at the race.", "What is below that layer? And below that one?", "Hello! I am Duke, and I come with OpenJDK."};
+                                        "I was compiled by gcc. I am careful, and that takes time.", "What is below that layer? And below that one?", "Hello! I am Duke, and I come with OpenJDK."};
         const float path = m_tall ? w : 1.42f, high = m_tall ? 0.30f : std::min(0.30f, std::max(0.05f, stage - r.y));
         for(int i = 0; i < ( m_tall ? 3 : 6 ); ++i) {
             const float k = std::fmod(m_page_time * 0.045f + float(i) / ( m_tall ? 3.0f : 6.0f ), 1.0f);
@@ -2157,15 +1878,48 @@ class Deck : public RenderListener {
     }
 
     /** Where it can be: the same duck in the same rain each time, and behind its window all that has to run before. */
+    /** The button that switches something on and off */
+    void power(float x, float y, float r, float a) {
+        constexpr Color on{0.45f, 0.92f, 0.60f};
+        constexpr int n = 24;
+        const auto at = [](int i) { return pi / 2 + 0.62f + ( 2 * pi - 1.24f ) * float(i) / float(n); };
+        for(int i = 0; i < n; ++i) { line(x + r * std::cos(at(i)), y + r * std::sin(at(i)), x + r * std::cos(at(i + 1)), y + r * std::sin(at(i + 1)), 0.19f * r, on, a); }
+        line(x, y + 0.15f * r, x, y + 1.12f * r, 0.19f * r, on, a);
+    }
+    /** Two stacks: in the second gamp comes for GTK and FreeType. */
+    void page_replaced(const Rect& r, float a, float t) {
+        const float between_ = 0.62f, w = 2 * tower_wide + between_ + ( m_tall ? 0 : 1.15f ), second = tower_wide + between_, go_ = smooth(2.2f, 4.2f, t), come = smooth(4.0f, 6.0f, t);
+        fitted(r, w, tower_high + 0.10f, [&] {
+            for(int side_ = 0; side_ < 2; ++side_) {
+                const float x = side_ ? second : 0;
+                haze(x + tower_wide / 2 + 0.06f, 0.20f, 0.90f, 0.30f, ink, 0.42f * a);
+                write(side_ ? "with gamp" : "as it usually is", x + tower_wide / 2, tower_high + 0.02f, 0.080f, side_ ? of_gamp : ink, a, true, 0.5f);
+                for(int l = 0; l < layers; ++l) {
+                    const Place p = wanted(Layer(l), usual), q = wanted(Layer(l), with_gamp);
+                    const Look k = look(Layer(l), side_ && openjfx == l && come > 0.5f ? with_gamp : usual);
+                    const float k1 = !side_ ? 0 : curves_ == l ? come : q.there < p.there ? go_ : come;
+                    const float pulled = !side_ && ( gtk == l || pixels == l ) ? -0.07f * go_ : 0;
+                    plate(x + tower_wide / 2 + mix(p.x, q.x, k1) + pulled, 0.215f + mix(p.y, q.y, k1) + thick, 1, k.what, k.by, k.c, k.by_color, a * mix(p.there, q.there, k1));
+                }
+            }
+            // Both of these became this one.
+            const float low = 0.215f + 2 * apart, x0 = tower_wide - 0.02f, x1 = second - 0.01f, in = a * come;
+            line(x0, low + apart + thick, mix(x0, x1, come), mix(low + apart + thick, low + thick, come), 0.008f, of_gamp, in);
+            line(x0, low, mix(x0, x1, come), low, 0.008f, of_gamp, in);
+            if( !m_tall ) { stands(duck, w - 0.48f, 0.02f, 0.62f, -1, "Two out, one in.", a); }
+        });
+    }
     void page_window(const Rect& r, float a, float t) {
-        struct Behind { const char* name; const char* says[3]; Color c; };
+        // Linux and its console are no windows: the one is switched on, and the other asks what to do.
+        enum Form { framed, machine, prompt };
+        struct Behind { const char* name; const char* says[3]; Color c; Form form = framed; };
         static constexpr Color screen{0.07f, 0.08f, 0.12f};
-        static constexpr Behind kernel{"Linux", {"[0.000000] Linux version 7.0.0", "[0.605112] Run /init", "[1.155869] Initialized i915"}, screen},
+        static constexpr Behind kernel{"Linux", {"", "", ""}, screen, machine}, console{"$ ./your-application", {"", "", ""}, {0.01f, 0.01f, 0.02f}, prompt},
             xorg{"X server", {"X.Org X Server 1.21", "(II) modeset(0): glamor", "(II) event3: keyboard"}, {0.20f, 0.20f, 0.24f}}, manager{"window manager", {"panel, icons, search", "files, settings", "updates: 47"}, {0.38f, 0.33f, 0.48f}},
             composer{"Wayland desktop", {"wl_compositor, xdg_shell", "panel, icons, search", "updates: 47"}, {0.38f, 0.33f, 0.48f}}, browser{"browser", {"V8, Blink, WebGL", "23 other tabs", "GPU process"}, {0.16f, 0.36f, 0.52f}};
         struct Home { const char* name; const char* driver; const Behind* behind[3]; const char* time; const char* memory; const char* good; };
         static constexpr Home all[] = {{"X11", "x11", {&kernel, &xorg, &manager}, "30 s", "1 GB", "older desktops, and windows over a network"}, {"Wayland", "wayland", {&kernel, &composer, nullptr}, "30 s", "1 GB", "desktops and laptops of today"},
-                                       {"the bare console", "KMSDRM", {&kernel, nullptr, nullptr}, "12 s", "0.2 GB", "kiosks, machines, instruments"}, {"a web page", "page", {&kernel, &composer, &browser}, "35 s", "1.4 GB", "showing, teaching, trying out"}};
+                                       {"the bare console", "KMSDRM", {&kernel, &console, nullptr}, "12 s", "0.2 GB", "kiosks, machines, instruments"}, {"a web page", "page", {&kernel, &composer, &browser}, "35 s", "1.4 GB", "showing, teaching, trying out"}};
 #if defined(__EMSCRIPTEN__)
         const std::string here = "page";
 #else
@@ -2181,28 +1935,38 @@ class Deck : public RenderListener {
                 while( n < 3 && q.behind[n] ) { ++n; }
                 // One after the other, as they start
                 for(int k = 0; k <= n; ++k) {
-                    const float from = 0.08f * float(i) + 0.20f * float(k), in = smooth(from, from + 0.22f, t), back = float(n - k);
+                    const float from = 0.3f + 0.25f * float(i) + 1.1f * float(k), in = smooth(from, from + 0.5f, t), back = float(n - k);
                     if( in <= 0 ) { continue; }
                     const float wx = x + 0.046f * back, wy = y + ( bar + 0.012f ) * back + 0.10f * ( 1 - in );
                     const Behind* const b = k < n ? q.behind[k] : nullptr;
                     const Color c = b ? b->c : ink;
                     haze(wx + fw / 2, wy, 0.56f * fw, 0.06f, ink, 0.55f * in * a);
-                    area(wx, wy, fw, fh, b ? mix(c, ink, 0.25f) : of_gamp, in * a);
-                    lit(0.9f, 0.5f);
-                    area(wx, wy + fh, fw, bar, c, in * a);
-                    lit(1, 0);
-                    for(int d = 0; d < 3; ++d) { oval(wx + fw - 0.032f - 0.032f * float(d), wy + fh + bar / 2, 0.009f, 0.009f, d ? paper : rust, 0, in * a); }
-                    write(b ? b->name : "your application", wx + 0.025f, wy + fh + 0.019f, 0.036f, white, in * a, !b);
+                    const Form form = b ? b->form : 1 < n && &console == q.behind[1] ? prompt : framed;
+                    const float high = framed == form ? fh : fh + bar;
+                    area(wx, wy, fw, high, !b ? of_gamp : framed == form ? mix(c, ink, 0.25f) : c, in * a);
+                    if( framed == form ) {
+                        lit(0.9f, 0.5f);
+                        area(wx, wy + fh, fw, bar, c, in * a);
+                        lit(1, 0);
+                        for(int d = 0; d < 3; ++d) { oval(wx + fw - 0.032f - 0.032f * float(d), wy + fh + bar / 2, 0.009f, 0.009f, d ? paper : rust, 0, in * a); }
+                    } else if( machine == form ) {
+                        power(wx + fw / 2, wy + 0.48f * fh, 0.085f, in * a);
+                        power(wx + fw - 0.036f, wy + fh + bar / 2, 0.017f, in * a);
+                    }
+                    if( b || framed == form ) {
+                        const float end = write(b ? b->name : "your application", wx + 0.025f, wy + fh + 0.019f, 0.036f, white, in * a, !b);
+                        if( prompt == form && std::fmod(m_time, 1.0f) < 0.6f ) { area(end + 0.010f, wy + fh + 0.014f, 0.016f, 0.034f, white, in * a); }
+                    }
                     if( b ) {
                         // What it says while it starts; the next window soon covers it
                         for(int l = 0; l < 3; ++l) { write(b->says[l], wx + 0.025f, wy + fh - 0.055f - 0.052f * float(l), 0.033f, {0.62f, 0.92f, 0.66f}, in * a * smooth(from + 0.05f * float(l), from + 0.05f * float(l) + 0.05f, t)); }
                         continue;
                     }
-                    between(wx, wy, fw, fh, [&] {
+                    between(wx, wy, fw, high, [&] {
                         std::vector<Point> rain;
                         for(int d = 0; d < 60; ++d) {
                             const float z = float(d), rx = std::fmod(z * 0.61803f, 1.0f), ry = std::fmod(z * 0.75488f - m_time * ( 0.7f + 0.3f * rx ) + 1000, 1.0f);
-                            if( std::abs(rx - 0.49f) * fw > 0.125f || ry > 0.88f ) { rain.push_back({rx * fw, ry * fh, 0.011f, 0}); }
+                            if( std::abs(rx - 0.49f) * fw > 0.125f || ry > 0.88f ) { rain.push_back({rx * fw, ry * high, 0.011f, 0}); }
                         }
                         streaks(rain, wx, wy, white, 0.55f * in * a);
                         push(wx + fw / 2, wy + 0.012f, 0.225f, 0.225f);
@@ -2410,7 +2174,17 @@ class Deck : public RenderListener {
         draw(m, x, y, size, c, alpha * smooth(0, 0.25f, k));
     }
 
-    void page_opening(float a, float t) {
+    /** The time in the story of the opening: slower than the clock, and where there is something to read the next scene waits. What moves does not: it has a
+        clock that never stops. */
+    static constexpr float slower = 1.5f;
+    static float told(float seconds) {
+        struct Wait { float at, seconds; };
+        constexpr Wait waits[] = {{7.6f, 1.2f}, {10.9f, 1.2f}, {14.7f, 2.5f}};
+        float t = seconds / slower;
+        for(const Wait& w : waits) { t = t < w.at ? t : std::max(w.at, t - w.seconds / slower); }
+        return t;
+    }
+    void page_opening(float a, float t, float moving) {
         const float ground = -half_height() + ( m_tall ? 0.55f : 0.34f ), big = m_tall ? 0.118f : 0.150f, wide_ = half_width();
         const float open = smooth(5.2f, 6.1f, t), bright = smooth(5.6f, 7.4f, t), aside = m_tall ? 0 : smooth(11.0f, 12.2f, t), duck_x = mix(-wide_ - 0.4f, 0, smooth(1.0f, 2.8f, t)) - ( wide_ - 0.62f ) * aside, size = m_tall ? 0.52f : 0.60f;
         const Color words = bright < 0.45f ? white : ink;
@@ -2427,7 +2201,7 @@ class Deck : public RenderListener {
         const float above = half_height() - ( m_tall ? 0.72f : 0.46f );
         constexpr const char* things[] = {"update 3 of 47", "libfoo.so.6", "restart now?", "a new toolkit", "JVM 8, 11, 17, 21, 25", "missing font", "works for me", "node_modules", "deprecated"};
         for(int i = 0; i < int(std::size(things)); ++i) {
-            const float q = t - 2.5f - 0.52f * float(i), x0 = duck_x + 0.26f * float(( i * 5 ) % 3 - 1), hit = ground + ( t > 5.5f ? 1.10f : 0.44f );
+            const float q = moving - 2.5f - 0.52f * float(i), x0 = duck_x + 0.26f * float(( i * 5 ) % 3 - 1), hit = ground + ( moving > 5.5f ? 1.10f : 0.44f );
             if( q < 0 || q > 2.6f ) { continue; }
             const float fall = above - 1.9f * q * q, when = std::sqrt(std::max(0.01f, ( above - hit ) / 1.9f)), after = std::max(0.0f, q - when), way = i % 2 ? 1.0f : -1.0f;
             const float x = x0 + way * 0.95f * after, y = after > 0 ? hit + 1.1f * after - 2.2f * after * after : fall, turn_ = way * ( 0.10f - 1.7f * after );
@@ -2442,8 +2216,11 @@ class Deck : public RenderListener {
         if( t > 4.6f ) { open_umbrella(duck_x - 0.02f, ground + 1.00f, 0.66f - 0.08f * aside, 1 - open, 1, false); }
         const bool walks = ( t > 1.0f && t < 2.8f ) || ( aside > 0 && aside < 1 ), flinches = t > 2.9f && t < 5.2f;
         haze(duck_x, ground + 0.01f, 0.62f * size, 0.10f * size, ink, 0.6f);
-        push(duck_x + 0.02f, ground + ( walks ? 0.03f * std::abs(std::sin(t * 11)) : flinches ? 0.018f * std::sin(t * 31) : 0.03f * std::abs(std::sin(t * 6)) * bright ), size, size * ( flinches ? 0.93f : 1.0f ), walks ? 0.09f * std::sin(t * 11) : 0);
-        animal(duck_dry, t, walks || flinches);
+        // From one way to move to the next without a jerk
+        const float stride = smooth(1.0f, 1.3f, t) * ( 1 - smooth(2.4f, 2.8f, t) ) + smooth(0, 0.15f, aside) * ( 1 - smooth(0.80f, 1, aside) ), shiver = smooth(2.8f, 3.0f, t) * ( 1 - smooth(4.9f, 5.2f, t) );
+        push(duck_x + 0.02f, ground + 0.03f * stride * std::abs(std::sin(moving * 11)) + 0.018f * shiver * std::sin(moving * 31) + 0.03f * ( 1 - stride ) * bright * std::abs(std::sin(m_page_time * 4)), size, size * ( 1 - 0.07f * shiver ),
+             0.09f * stride * std::sin(moving * 11));
+        animal(duck_dry, m_page_time, walks || flinches);
         pop();
         const auto say = [&](const char* s, float from, float to, float y, float letters, Color c, bool bold) {
             const float k = smooth(from, from + 0.35f, t) * ( 1 - smooth(to - 0.3f, to, t) );
@@ -2494,7 +2271,7 @@ class Deck : public RenderListener {
         }
         streaks(rain, 0, 0, of_gamp, 0.50f * a);
 
-        const int corners = open_umbrella(cx, cy, size, k, a, m_level >= advanced);
+        const int corners = open_umbrella(cx, cy, size, k, a, true);
         fitted(under, 1.36f, m_tall ? 0.24f : 0.50f, [&] {
             char s[32];
             float y = m_tall ? 0.06f : 0.30f;
@@ -2508,190 +2285,6 @@ class Deck : public RenderListener {
         stands(duck_dry, m_tall ? r.x + 0.16f : under.x + 1.16f, m_tall ? r.y : under.y, m_tall ? 0.26f : 0.36f, 1, k > 0.5f ? "Much better. I am a duck. I like rain." : "Fold it, please. I am a rubber duck: rain is fine, and I listen to bugs.", a, k > 0.5f);
     }
     float m_fold_ms = 0.3f;
-
-    /** What FTLC is, by numbers from here: see doc/TechStack.md */
-    void page_faster(const Rect& r, float a, float t) {
-        constexpr const char* stations[] = {"Source", "Preprocess", "Compile", "Assemble", "Object files", "Link", "Program"};
-        constexpr int n = int(std::size(stations));
-        struct Gain { const char* number; const char* what; };
-        constexpr Gain gains[] = {{"53x", "less time to build"}, {"1 thread", "for each of them"}, {"1.7 MB", "the program; gcc's has 2.6"}};
-        const float w = m_tall ? 1.60f : 2.88f, h = m_tall ? 2.12f : 1.26f, size = m_tall ? 0.038f : 0.056f, step = w / float(n);
-        fitted(r, w, h, [&] {
-            const auto road = [&](float y, const char* name, const char* time, Color c, bool all) {
-                const float over = m_tall ? 0.32f : 0.19f, end = write(name, 0, y + over, 0.072f, c, a, true);
-                write(time, end + 0.04f, y + over, 0.060f, ink, 0.86f * a);
-                area(0.5f * step, y + 0.035f, w - step, 0.012f, c, 0.5f * a);
-                for(int i = 0; i < n; ++i) {
-                    if( !all && i > 0 && i < n - 1 ) { continue; }
-                    box(float(i) * step + 0.01f, y - 0.03f, step - 0.02f, 0.14f, i == 0 || i == n - 1 ? c : white, a, 0.02f);
-                    write(stations[i], ( float(i) + 0.5f ) * step, y + 0.02f, size, i == 0 || i == n - 1 ? white : ink, a, i == 0 || i == n - 1, 0.5f);
-                }
-            };
-            const float gy = h - ( m_tall ? 0.40f : 0.28f ), fy = gy - ( m_tall ? 0.52f : 0.38f );
-            road(gy, "gcc", "the greeting with all of gamp in 219 seconds", of_gcc, true);
-            road(fy, "FTLC", "the same in 4.1 seconds", of_ftlc, false);
-            // One stops at each station. The other has been there for a while.
-            const float way = std::clamp(( t - 0.8f ) / 17, 0.0f, 1.0f) * float(n - 1), at_ = std::floor(way) + smooth(0.55f, 1, way - std::floor(way));
-            const bool there = t > 1.5f;
-            stands(tortoise, ( 0.5f + at_ ) * step, gy + 0.11f, 0.17f, 1, "One more stop. I am careful, and that takes time.", a, at_ < float(n - 1));
-            stands(hare, mix(0.5f * step, ( float(n) - 0.5f ) * step, smooth(1.0f, 1.5f, t)), fy + 0.11f, 0.19f, 1, "What distance?", a, !there);
-            // What comes of it
-            const int across = 3;
-            const float gap = 0.04f, cw = ( w - gap * float(across - 1) ) / float(across), ch = m_tall ? 0.34f : 0.25f, cy = fy - 0.10f - ch;
-            for(int i = 0; i < across; ++i) {
-                const float in = a * smooth(0.5f + 0.25f * float(i), 1.0f + 0.25f * float(i), t), x = float(i) * ( cw + gap );
-                box(x, cy, cw, ch, white, in);
-                write(gains[i].number, x + cw / 2, cy + ch - 0.13f, m_tall ? 0.13f : 0.135f, of_ftlc, in, true, 0.5f);
-                tell(gains[i].what, x + cw / 2, cy + ( m_tall ? 0.10f : 0.045f ), cw - 0.04f, 0.056f, ink, in, false, 1.15f, 0.5f);
-            }
-            float y = cy - ( m_tall ? 0.12f : 0.09f );
-            y = tell("Measured on this laptop at -O3, each on one thread; clang took 210 seconds. Speed is not correctness: see \"Two toolboxes\".", 0, y, w, m_tall ? 0.054f : 0.050f, ink, 0.86f * a, false, 1.3f) - 0.045f;
-            const float cmd = write("curl -fsSL https://ftlc.sh | bash", 0.04f, y, 0.058f, ink, a, true);
-            link("rysana.com/ftlc", "https://rysana.com/ftlc", m_tall ? 0.04f : cmd + 0.14f, m_tall ? y - 0.10f : y, 0.058f, of_gamp, a);
-        }, 1);
-    }
-
-    void page_race(const Rect& r, float a, float t) {
-        t = m_toggled[race] ? 1000 : std::max(0.0f, t - 1.2f);
-        float most = 0;
-        for(const auto& b : measured::builds) { most = std::max(most, b.seconds); }
-        const float w = m_tall ? 1.60f : 2.88f, from = m_tall ? 0 : 0.46f, full_ = w - from - 0.40f, row = m_tall ? 0.37f : 0.25f;
-        fitted({r.x, r.y + 0.10f, r.w, r.h - 0.10f}, w, m_tall ? 2.0f : 1.24f, [&] {
-            float y = m_tall ? 1.90f : 1.15f;
-            for(size_t i = 0; i < std::size(measured::builds); ++i) {
-                const auto& b = measured::builds[i];
-                if( i % 2 == 0 ) {
-                    write(i ? "For a web page" : "For this kind of computer", 0, y, 0.072f, ink, a, true);
-                    y -= m_tall ? 0.16f : 0.20f;
-                }
-                const float k = std::min(t, b.seconds), end = from + full_ * k / most, track = m_tall ? y - 0.20f : y;
-                const bool done = t >= b.seconds;
-                write(b.name, 0, y, 0.068f, b.ftlc ? of_ftlc : ink, a, b.ftlc);
-                area(from, track - 0.022f, full_ + 0.40f, 0.018f, ink, 0.12f * a);
-                area(from, track - 0.022f, full_ * k / most, 0.018f, b.ftlc ? of_ftlc : of_gcc, a);
-                stands(b.ftlc ? hare : tortoise, end + 0.10f, track - 0.005f, 0.22f, 1,
-                       b.ftlc ? "Are they still compiling? Wake me up when it is their turn to test." : i == 1 ? "The best excuse for a break since 1987: it is compiling!" : "I carry two toolboxes: LLVM, and all that makes a page feel like a system.", a, b.ftlc ? !done : !done);
-                char s[32];
-                snprintf(s, sizeof(s), done && b.seconds >= 10 ? "%.0f s" : "%.1f s", double(k));
-                count(s, end + 0.24f, track + 0.02f, 0.070f, ink, a);
-                y -= row;
-                if( i % 2 == 1 ) { y -= m_tall ? 0.07f : 0.0f; }
-            }
-        }, 1);
-        const float y = r.y + 0.02f;
-        write(m_tall ? "-O3, no cache, 4 jobs for the others; Core i7-5600U" : "-O3, without a cache; gcc and Emscripten with 4 jobs, on a Core i7-5600U.  This presentation was compiled by "
-#if defined(__FTLC__)
-              "FTLC 0.6.1.",
-#elif defined(__clang__)
-              "clang.",
-#else
-              "gcc.",
-#endif
-              r.x, y, m_tall ? 0.056f : 0.048f, ink, 0.7f * a);
-    }
-
-    void page_live(const Rect& under, const Rect& r, float a) {
-        const Formula& f = formulas[m_formula];
-        fitted(under, 1.36f, m_tall ? 0.64f : 0.84f, [&] {
-            const float top = m_tall ? 0.64f : 0.84f;
-            const std::string formula = std::string(f.lines[0]) + " " + f.lines[1];
-            const float size = wrapped(formula, 1.26f / 0.056f, false).size() > 3 ? 0.046f : 0.056f;
-            const std::vector<std::string>& lines = wrapped(formula, 1.26f / size, false);
-            const float fh = float(lines.size()) * 1.35f * size + 0.07f;
-            box(0, top - fh, 1.36f, fh, white, a);
-            area(0, top - fh, 0.014f, fh, of_ftlc, a);
-            float fy = top - 0.03f - size;
-            for(const std::string& l : lines) { write(l, 0.05f, fy, size, ink, a); fy -= 1.35f * size; }
-            char s[64];
-            const float y = top - fh - 0.20f;
-            if( m_compiler.there() && m_compiler.busy() ) {
-                write("FTLC compiles ...", 0, y, 0.11f, of_ftlc, a, true);
-            } else if( m_compiler.there() && m_compiler.milliseconds() >= 0 ) {
-                snprintf(s, sizeof(s), "%.0f", m_compiler.milliseconds());
-                const float end = count(s, 0, y, 0.19f, of_ftlc, a);
-                write(" milliseconds,", end, y, 0.072f, ink, a);
-                snprintf(s, sizeof(s), "%.1f", double(m_compiler.bytes()) / 1024);
-                write(std::string("just now and on this computer, for ") + s + " KB", 0, y - 0.10f, 0.060f, ink, 0.86f * a);
-            } else if( const float here = Compiler::loaded(); here >= 0 && here < 1 ) {
-                snprintf(s, sizeof(s), "%.0f", double(here) * 100);
-                const float end = count(s, 0, y, 0.19f, of_ftlc, a);
-                write(" percent", end, y, 0.072f, ink, a);
-                write("of FTLC itself are in this page: 9 MB in all", 0, y - 0.10f, 0.060f, ink, 0.86f * a);
-            } else {
-                tell(m_compiler.there() ? "FTLC could not compile it here, so this was compiled with the program." : "There is no FTLC here, so this was compiled with the program. The variable FTLC may say where one is.", 0, y + 0.07f, 1.36f, 0.060f, ink, 0.86f * a);
-            }
-        }, 1);
-        m_flow(m_xy.data(), dots, m_time);
-        const float k = smooth(0, 1.4f, m_flow_time);
-        if( k < 1 ) { m_flow_before(m_xy_before.data(), dots, m_time); }
-        std::vector<Point> all(static_cast<size_t>(dots));
-        for(size_t i = 0; i < all.size(); ++i) {
-            const float x = k < 1 ? mix(m_xy_before[2 * i], m_xy[2 * i], k) : m_xy[2 * i], y = k < 1 ? mix(m_xy_before[2 * i + 1], m_xy[2 * i + 1], k) : m_xy[2 * i + 1];
-            all[i] = {x, y, 0.016f + 0.012f * float(i) / float(dots), float(i) / float(dots)};
-        }
-        const float name = 0.10f, size = std::min(r.w, r.h - name) / 2;
-        points(all, r.x + r.w / 2, r.y + name + size, 0.97f * size, of_ftlc, of_gamp, a);
-        write(f.name, r.x + r.w / 2, r.y + 0.01f, 0.068f, ink, a, true, 0.5f);
-        if( !m_tall ) { stands(owl, r.x + r.w - 0.10f, r.y, 0.26f, -1, "It compiles. Ship it!", a); }
-    }
-
-    /** A library is a box. Cats like boxes. */
-    void page_shared(const Rect& r, float a, float t) {
-        struct Way { const char* name; const char* how; const char* more; const char* number; const char* what; };
-        constexpr Way ways[] = {{"In the program", "the sources are compiled with it", "All is optimized as one, and the program is one file.", "0.5 ms", "to start, with 2 questions to the system"},
-                                {"Loaded before it begins", "ftlc app.c -lSDL2", "The system finds and maps the library, and all that it needs in turn.", "6 ms", "to start: 43 files, 418 questions"},
-                                {"Opened when needed", "dlopen, with -fdlopen", "A driver, a plugin, or the formula of the page before.", "0 ms", "until then, and then what it takes"}};
-        const float w = m_tall ? 1.60f : 0.90f, gap = 0.09f, h = m_tall ? 0.66f : 1.16f;
-        const float cycle = std::fmod(t, 9.0f);
-        fitted(r, m_tall ? w : 3 * w + 2 * gap, m_tall ? 3 * h + 2 * gap : h, [&] {
-            for(int i = 0; i < 3; ++i) {
-                const float in = a * smooth(0.2f * float(i), 0.2f * float(i) + 0.6f, t), x = m_tall ? 0 : float(i) * ( w + gap ), y = m_tall ? float(2 - i) * ( h + gap ) : 0;
-                const float px = x, pw = m_tall ? 0.72f : w, top = y + h;
-                // The stage: the program is a box, too. It runs when its lamp is on.
-                const float begins = i == 1 ? 3.2f : 0.5f, stage_y = top - 0.60f;
-                const bool runs = cycle > begins;
-                box(px, stage_y, pw, 0.60f, white, in);
-                const float bx = px + 0.07f, by = stage_y + 0.07f, bw = i == 0 ? pw - 0.14f : 0.36f, bh = 0.27f;
-                // Its libraries
-                if( i == 0 ) {
-                    push(bx + 0.20f * bw, by + bh - 0.03f, 0.24f, 0.24f); animal(cat, m_time, runs); pop();
-                    push(bx + 0.78f * bw, by + bh - 0.03f, 0.21f, 0.21f); animal(cat, m_time + 2, runs); pop();
-                } else {
-                    for(int k = 0; k < ( i == 1 ? 4 : 1 ); ++k) {
-                        const float come = i == 1 ? smooth(0.4f + 0.6f * float(k), 1.1f + 0.6f * float(k), cycle) : smooth(5.0f, 5.8f, cycle);
-                        const float lw = i == 1 ? ( m_tall ? 0.056f : 0.096f ) : 0.24f, lx = mix(px + pw - 0.02f - lw + 0.0f, bx + bw + 0.03f + float(k) * ( lw + 0.008f ), come), ly = by + ( 1 - come ) * 0.22f;
-                        if( come > 0.01f || i == 2 ) {
-                            const float shown_ = i == 1 ? come : 1;
-                            const float cat_size = ( i == 1 ? 1.25f * lw : 0.23f ) * shown_;
-                            push(lx + lw / 2, ly + 0.55f * bh - 0.02f, cat_size, cat_size);
-                            animal(cat, m_time + float(k), i == 1 ? runs : come > 0.5f);
-                            pop();
-                            box(lx, ly, lw, 0.55f * bh, k % 2 ? of_others : mix(of_others, white, 0.25f), in * shown_, 0.015f);
-                        }
-                        if( come > 0.98f && i == 2 ) { line(bx + bw, by + 0.07f, lx, by + 0.07f, 0.012f, of_ftlc, in); }
-                    }
-                }
-                box(bx, by, bw, bh, i == 0 ? of_gamp : of_ftlc, in, 0.02f);
-                write(i == 0 ? "program and libraries" : "program", bx + bw / 2, by + 0.10f, 0.056f, white, in, true, 0.5f);
-                draw(m_disc, px + 0.055f, top - 0.055f, 0.018f, runs ? Color{0.20f, 0.68f, 0.30f} : of_system, in);
-                write(runs ? "main runs" : "waits", px + 0.09f, top - 0.073f, 0.046f, ink, 0.8f * in);
-                const int mine = m_animal++;
-                button(px, stage_y, pw, 0.60f, [this, mine] { poke(mine); });
-                if( mine == m_poked ) {
-                    m_said = {i == 0 ? "If it fits, I sits." : i == 1 ? "418 questions before we may play. Most are: is the file here? And here? And here?" : "I sleep until somebody opens the box.",
-                              {m_frame.x + ( px + pw / 2 ) * m_frame.ax, m_frame.y + ( stage_y + 0.50f ) * m_frame.by}, 1 - smooth(5.4f, 6, m_poked_time)};
-                }
-                const float tx = m_tall ? x + pw + 0.05f : x, tw = m_tall ? w - pw - 0.05f : w;
-                float ty = m_tall ? top - 0.07f : stage_y - 0.12f;
-                ty = tell(ways[i].name, tx, ty, tw, 0.070f, ink, in, true, 1.15f);
-                ty = tell(ways[i].how, tx, ty + 0.005f, tw, 0.054f, of_ftlc, in, false, 1.3f);
-                const float end = write(ways[i].number, tx, ty - 0.045f, 0.105f, ink, in, true);
-                if( m_tall ) { ty = tell(ways[i].what, tx, ty - 0.13f, tw, 0.050f, ink, 0.86f * in, false, 1.25f); }
-                else { tell(ways[i].what, end + 0.03f, ty - 0.005f, w - ( end - tx ) - 0.03f, 0.050f, ink, 0.86f * in, false, 1.2f); ty -= 0.155f; }
-                if( !m_tall ) { tell(ways[i].more, tx, ty, tw, 0.050f, ink, 0.86f * in, false, 1.3f); }
-            }
-        });
-    }
 
     /** All the source comes from the left. What is called goes on and becomes the program; the other falls. */
     void page_reached(const Rect& r, float a, float t) {
@@ -2744,10 +2337,10 @@ class Deck : public RenderListener {
                                 {"getResource(\"images/duck.png\")", "images/duck.png", true, "The file is in the program, as bytes."}};
         struct Topic { const char* what; const char* how; int is; };
         constexpr Topic topics[] = {{"Reflection, resources", "listed, and then in the program", 1}, {"Lambdas, records, generics", "as on the JVM", 2}, {"Threads and locks", "as on the JVM, but one runs at a time", 1},
-                                    {"Native methods", "compiled with it, or loaded", 2}, {"Exceptions", "yes, without the lines they came from", 1}, {"New classes while it runs", "no: all is compiled before", 0}, {"Serialization", "no", 0}};
+                                    {"Native methods", "compiled with it, or loaded", 2}, {"Exceptions", "yes, without the lines they came from", 1}, {"New classes while it runs", "if asked for: FTLC compiles them then", 1}, {"Serialization", "no", 0}};
         const int which = int(m_knob[by_name]) % 3;
         const Ask& q = asks[which];
-        const float s = std::min(t, m_flow_time), k1 = smooth(0.3f, 0.9f, s), k2 = smooth(1.3f, 1.9f, s);
+        const float s = std::min(t, m_picked_time), k1 = smooth(0.3f, 0.9f, s), k2 = smooth(1.3f, 1.9f, s);
         const float w = m_tall ? 1.60f : 2.88f, h = m_tall ? 2.05f : 1.22f, half = m_tall ? w : 1.44f;
         fitted(r, w, h, [&] {
             // What the program asks for
@@ -2832,7 +2425,7 @@ class Deck : public RenderListener {
             write("first picture", nx + 0.40f, ny, 0.038f, ink, 0.8f * a, false, 1);
             write("memory", nx + 0.62f, ny, 0.038f, ink, 0.8f * a, false, 1);
             struct Line { const char* name; const char* first; const char* memory; Color c; };
-            static constexpr Line lines_[] = {{"JVM", "1.51 s", "182 MB", of_openjfx}, {"java plugin", "0.26 s", "129 MB", of_ftlc}, {"only gamp", "0.10 s", "67 MB", of_gamp}};
+            static constexpr Line lines_[] = {{"JVM", "1.51 s", "182 MB", of_openjfx}, {"FTLC AOT", "0.26 s", "129 MB", of_ftlc}, {"only gamp", "0.10 s", "67 MB", of_gamp}};
             for(const Line& q : lines_) {
                 ny -= 0.072f;
                 write(q.name, nx, ny, 0.038f, ink, a);
@@ -2911,7 +2504,7 @@ class Deck : public RenderListener {
         struct Row { const char* name; const char* what; std::vector<float> v; std::vector<int> who; int digits; bool less; };
         struct Who { const char* name; Color c; };
         static constexpr Color in_page{0.55f, 0.62f, 0.93f}, plugin_in_page{0.95f, 0.58f, 0.46f};
-        static constexpr Who whos[] = {{"on the JVM", of_java}, {"FTLC java plugin", of_ftlc}, {"... in a web page", plugin_in_page}, {"only gamp", of_gamp}, {"... in a web page", in_page}};
+        static constexpr Who whos[] = {{"on the JVM", of_java}, {"FTLC AOT", of_ftlc}, {"... in a web page", plugin_in_page}, {"only gamp", of_gamp}, {"... in a web page", in_page}};
         const auto& first = measured::first_picture;
         const auto& memory = measured::memory;
         const Row rows[] = {{"Until the first picture", "the small umbrella, seconds", {first[0], first[1], first[2], first[3]}, {0, 1, 3, 4}, 2, true},
@@ -3084,13 +2677,13 @@ class Deck : public RenderListener {
     void page_now(const Rect& r, float a) {
         struct Who { const char* name; const char* does; Color c; };
         constexpr Who all[] = {{"gamp", "opens the window anywhere, and draws curves", of_gamp}, {"gcc, clang, FTLC", "the first two for what you ship, the third while you work", of_ftlc},
-                               {"OpenJFX on gamp", "needs no GTK and no desktop, and works on a JVM as before", of_openjfx}, {"FTLC's plugin", "needs no JVM, where a quick start or a page counts", of_ftlc}};
+                               {"OpenJFX on gamp", "needs no GTK and no desktop, and works on a JVM as before", of_openjfx}, {"FTLC AOT for OpenJDK", "needs no JVM, where a quick start or a page counts", of_ftlc}};
         const float w = m_tall ? 1.60f : 2.88f, h = m_tall ? 2.05f : 1.30f, size = m_tall ? 0.62f : 0.80f;
         fitted(r, w, h, [&] {
             const float rise = ( 1 - a ) * 1.9f, ty = h - size - 0.02f;
             const float each = m_tall ? 0.53f : 0.66f;
             constexpr State three[] = {usual, one, alone};
-            constexpr const char* big[] = {"Six layers", "One program", "Only gamp"};
+            constexpr const char* big[] = {"Seven layers", "One program", "Only gamp"};
             constexpr const char* small[] = {"by gcc and javac", "by one compiler", "and your application"};
             for(int i = 0; i < 3; ++i) {
                 const float cx = ( float(i) + 0.5f ) * each, by = ty + 0.02f;
@@ -3156,32 +2749,26 @@ m_fur = 0;
         }
         const Layout l = layout();
         const Color c = mix(ink, white, dark);
-        int there = 0, mine = 0;
+        const float y = -half_height() + ( m_tall ? 0.085f : 0.07f ), step = m_tall ? 0.050f : 0.048f, from = -step * float(pages - 1) / 2;
         for(int i = 0; i < pages; ++i) {
-            if( page_texts[i].from <= m_level ) { if( i == m_page ) { mine = there; } ++there; }
-        }
-        const float y = -half_height() + ( m_tall ? 0.085f : 0.07f ), step = m_tall ? 0.050f : 0.048f, from = -step * float(there - 1) / 2;
-        for(int i = 0, at = 0; i < pages; ++i) {
-            if( page_texts[i].from > m_level ) { continue; }
-            const float x = from + step * float(at);
-            draw(at == mine ? m_disc : m_ring, x, y, at == mine ? 0.014f : 0.010f, c, at == mine ? 1.0f : 0.5f);
+            const float x = from + step * float(i);
+            draw(i == m_page ? m_disc : m_ring, x, y, i == m_page ? 0.014f : 0.010f, c, i == m_page ? 1.0f : 0.5f);
             button(x - step / 2, y - 0.03f, step, 0.06f, [this, i] { go(i); });
-            ++at;
         }
         const float shown = intro == m_page || m_tall ? 1 : 0.35f + 0.65f * ( 1 - smooth(2.0f, 3.0f, m_still) ), edge = l.width / 2;
         if( m_page > 0 ) { arrow(-edge, y, -1, c, shown); }
         if( m_page < pages - 1 ) { arrow(edge, y, 1, c, shown); }
         if( intro != m_page && !m_tall ) {
             float x = -edge + 0.10f;
-            for(int i = 0; i < 3; ++i) {
+            for(int i = 0; i < levels; ++i) {
                 const float end = write(level_names[i], x, y - 0.014f, 0.042f, c, m_level == i ? 1.0f : 0.45f, m_level == i);
                 button(x - 0.015f, y - 0.04f, end - x + 0.03f, 0.08f, [this, i] { tune(i); });
                 x = end + 0.035f;
             }
         } else if( intro != m_page ) {
-            // On a phone one button for the three
+            // On a phone one button for both
             const float end = write(level_names[m_level], -edge, half_height() - 0.085f, 0.050f, c, 0.7f, true);
-            button(-edge - 0.03f, half_height() - 0.13f, end + edge + 0.06f, 0.12f, [this] { tune(( m_level + 1 ) % 3); });
+            button(-edge - 0.03f, half_height() - 0.13f, end + edge + 0.06f, 0.12f, [this] { tune(( m_level + 1 ) % levels); });
         }
         if( m_auto ) { write("A ends the show", edge - 0.10f, y - 0.014f, 0.042f, c, 0.6f, false, 1); }
     }
@@ -3258,7 +2845,7 @@ int main(int argc, char* argv[]) // NOLINT(bugprone-exception-escape)
         else if( a == "-shot" ) { options.shot = v; }
         else if( a == "-time" ) { options.time = float(atof(v)); }
         else if( a == "-knob" ) { options.knob = float(atof(v)); }
-        else if( a == "-level" ) { options.level = std::clamp(atoi(v) - 1, 0, 2); }
+        else if( a == "-level" ) { options.level = std::clamp(atoi(v) - 1, 0, levels - 1); }
         else if( a == "-page" ) { options.page = std::clamp(atoi(v) - 1, 0, pages - 1); }
         else {
             printf("%s [-width W] [-height H] [-fps N] [-page N] [-level N] [-auto] [-shot FILE [-time S] [-knob V] [-toggle] [-poke]]\n", argv[0]);
@@ -3281,7 +2868,7 @@ int main(int argc, char* argv[]) // NOLINT(bugprone-exception-escape)
     }
 #endif
     const DeckRef deck = std::make_shared<Deck>(options);
-    if( !deck->prepare(argv[0]) ) {
+    if( !deck->prepare() ) {
         return 1;
     }
     WindowSRef win;
