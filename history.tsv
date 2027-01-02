@@ -1,0 +1,32 @@
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	build of gamp with Umbrellas	ftlc	0.855	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	size of Umbrellas	ftlc	885376	bytes
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	build of jaulib and its performance tests	ftlc	6.393	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	build of gamp with Umbrellas	gcc	32.618	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	size of Umbrellas	gcc	644080	bytes
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	build of jaulib and its performance tests	gcc	34.260	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	umbrellas that ended early	ftlc	5	runs
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	first frame, umbrellas 1	ftlc	0.0676	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	frames per second, umbrellas 1	ftlc	5093.8	fps
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	memory, umbrellas 1	ftlc	2428	MB
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	first frame, umbrellas 1000	ftlc	0.0702	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	frames per second, umbrellas 1000	ftlc	211.3	fps
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	memory, umbrellas 1000	ftlc	2425	MB
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_math_int_perf	ftlc	1.447	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_math_float_perf01	ftlc	1.418	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_hashset_perf01	ftlc	0.002	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_cow_darray_perf01	ftlc	0.002	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_stringfmt_perf	ftlc	1.441	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_functional1_perf	ftlc	1.498	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	umbrellas that ended early	gcc	5	runs
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	first frame, umbrellas 1	gcc	0.0669	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	frames per second, umbrellas 1	gcc	5235.2	fps
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	memory, umbrellas 1	gcc	2419	MB
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	first frame, umbrellas 1000	gcc	0.0689	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	frames per second, umbrellas 1000	gcc	210.5	fps
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	memory, umbrellas 1000	gcc	2416	MB
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_math_int_perf	gcc	1.852	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_math_float_perf01	gcc	1.819	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_hashset_perf01	gcc	0.003	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_cow_darray_perf01	gcc	0.003	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_stringfmt_perf	gcc	1.830	s
+9b8d8cb0c6	e6957be75c	2027-01-02T17:12Z	test_functional1_perf	gcc	1.854	s
