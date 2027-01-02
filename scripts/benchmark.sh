@@ -59,12 +59,12 @@ for c in $compilers; do
     put "build of jaulib and its performance tests" "$c" "$t" s
 done
 
-rm -f "$work"/*.time "$work"/*.frames
+rm -f "$work"/*.time "$work"/*.frames "$work"/*.failed
 for i in $(seq "$rounds"); do
     for c in $compilers; do
         for n in 1 1000; do
             NAME=$c CURVE=$work/$c-$n.frames T0=$(date +%s.%N) LD_PRELOAD=$work/frames.so timeout $((SECONDS_ + 30)) "build/$c/examples/Umbrellas" $n > "$work/last.log" 2>&1 \
-                || { tail -30 "$work/last.log"; echo "Umbrellas by $c failed"; exit 1; }
+                || { echo "Umbrellas $n by $c ended with $? in round $i" | tee -a "$work/$c.failed"; tail -5 "$work/last.log"; }
         done
         for p in $perf; do
             seconds "$work/$c/$p" >> "$work/$c-$p.time"
@@ -73,7 +73,9 @@ for i in $(seq "$rounds"); do
 done
 
 for c in $compilers; do
+    put "umbrellas that ended early" "$c" "$(cat "$work/$c.failed" 2>/dev/null | wc -l)" runs
     for n in 1 1000; do
+        [ -s "$work/$c-$n.frames" ] || continue
         # the first second is the start; then frames a second, and the most memory
         awk -F'|' '{ k = split($2, f, " "); split(f[1], a, ":"); print a[1] }' "$work/$c-$n.frames" | median | { read -r v; put "first frame, umbrellas $n" "$c" "$v" s; }
         awk -F'|' '{ k = split($2, f, " "); n = 0; split(f[1], a, ":"); s = a[1] + 1; for (i = 1; i <= k; i++) { split(f[i], a, ":"); if (a[1] >= s) { if (!n++) b = a[1]; e = a[1] } } if (n > 1) printf "%.1f\n", (n - 1) / (e - b) }' \
