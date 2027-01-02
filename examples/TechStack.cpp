@@ -85,10 +85,10 @@ constexpr Color of_system{0.70f, 0.73f, 0.82f}, of_others{0.47f, 0.40f, 0.58f}, 
 namespace measured {
     struct Build { const char* name; float seconds; bool ftlc; };
     constexpr Build builds[] = {{"FTLC", 2.1f, true}, {"gcc", 84, false}, {"FTLC", 1.9f, true}, {"Emscripten", 116, false}};
-    constexpr float first_picture[4] = {1.75f, 0.29f, 0.11f, 0.62f};    // seconds, of the small umbrella: on the JVM, by FTLC's java plugin, by gamp alone, and that in a page
-    constexpr float memory[3] = {414, 258, 101};           // MB, of the greeting: and by gamp alone
-    constexpr float pictures[5] = {35, 23, 9, 87, 40};    // a second, of the greeting: and in a page, by gamp alone, and that in a page
-    constexpr float world[2] = {40, 1};                   // milliseconds, of "Hello, world"
+    constexpr float first_picture[4] = {1.51f, 0.26f, 0.10f, 0.62f};    // seconds, of the small umbrella: on the JVM, by FTLC's java plugin, by gamp alone, and that in a page
+    constexpr float memory[3] = {384, 248, 82};            // MB, of the greeting: and by gamp alone
+    constexpr float pictures[5] = {30, 26, 12, 103, 40};  // a second, of the greeting, with nothing that holds them back: and in a page, by gamp alone, and that in a page
+    constexpr float most[3] = {860, 900, 7100};           // pictures a second, of the small umbrella
     // Of a system with nothing but the greeting, in a virtual machine: seconds since the kernel began until it starts the first program,
     // until there are graphics, and until the first picture; and its size in MB, without the kernel
     struct Boot { const char* name; float first, graphics, picture, size, memory; };
@@ -655,7 +655,7 @@ constexpr PageText page_texts[pages] = {
     {"Two toolboxes, one source", "gamp is C++ for any compiler. Which one to take depends on what has to be right, and on who waits.",
      "", nullptr, 22, casual, full},
     {"FTLC: while you watch", "1500 dots follow this formula.", "FTLC makes a library of it, which the program loads. The picture goes on meanwhile.", "space compiles the next", 20, casual, side},
-    {"What gamp added to FTLC 0.6.1", "gamp uses a branch of FTLC: release 0.6.1 of 1 January 2027, and 29 changes on top of it, with 15 900 new lines.",
+    {"What gamp added to FTLC 0.6.1", "gamp uses a branch of FTLC: release 0.6.1 of 1 January 2027, and 30 changes on top of it, with 18 800 new lines.",
      "", nullptr, 20, casual, full},
     {"How FTLC shares libraries", "A program can have its libraries in itself, have them loaded before it begins, or open one when it needs it.",
      "FTLC compiles what it has the source of. A library that exists already, such as SDL2 or a graphics driver, is loaded by the system.", nullptr, 20, advanced, full},
@@ -673,7 +673,7 @@ constexpr PageText page_texts[pages] = {
     {"Step by step to only gamp", "No step has to be the last, and each one pays for itself. This is the same greeting each time, on a system of its own.",
      "Between the last two, one view after the other can become C++ that gamp draws, while the rest stays: native methods are compiled into the same program.", nullptr, 20, casual, full},
     {"Before and after", "Real pictures. Move the line between them.", "", "space shows the next pair", 24, casual, full},
-    {"What it gives, and what it takes", "OpenJFX draws faster on a warm JVM, where its threads run side by side: those of the plugin take turns. Only gamp is the fastest, as the GPU does the work.",
+    {"What it gives, and what it takes", "OpenJFX draws a full scene faster on a warm JVM, where its threads run side by side: those of the plugin take turns. Only gamp is the fastest, as the GPU does the work.",
      "", nullptr, 20, casual, full},
     {"What is possible now", "", "", nullptr, 20, casual, full},
     {"Who gains what", "", "", nullptr, 22, casual, full},
@@ -716,7 +716,7 @@ constexpr Card toolbox_cards[] = {
     {"What only FTLC does here", "OpenJFX without a JVM, and a compiler in the running program. gamp itself never asks for it.", of_openjfx}};
 constexpr Card use_cards[] = {
     {"A kiosk, a machine, an instrument", "has a system of its own that is there in seconds, and nothing to log in to. Compiled, or only gamp.", of_gamp},
-    {"A tool that starts many times a day", "is there in a third of a second, and not after two. Compiled, with no line changed.", of_ftlc},
+    {"A tool that starts many times a day", "is there in a quarter of a second, and not after one and a half. Compiled, with no line changed.", of_ftlc},
     {"Forms, tables and data", "keep OpenJFX and all that is written for it. The new jar is enough, and may be the last step.", of_openjfx},
     {"Something to show", "goes into a web page: nobody has to install it, and no server has to run it.", of_gamp},
     {"Plots, maps, drawing", "are a view of their own. That one becomes gamp, and the forms about it stay.", of_gamp},
@@ -2074,7 +2074,7 @@ class Deck : public RenderListener {
             case fold: all += ". For each panel on this side: OutlineShape, moveTo, three times quadTo, closePath, getTriangles(). Then one buffer with x, y, u and v of each corner goes to the GPU. The far side bends over itself as seen from here, which no outline can say: it is a net of plain triangles, and not in these numbers."; break;
             case faster: all = "taskset -c 2, so that no compiler has more than one thread: NewYear2027.cpp with jaulib, Typecast2 and gamp, 31 files, at -O3: FTLC 4.1 s, gcc 15.2 219 s, clang 21 210 s. With all 4 threads FTLC takes 3.3 s, so threads are not the reason. That it reads each header once is a part of it, but the largest file alone takes gcc 47 s. Its makers, Rysana, name larger numbers, which were not checked here."; break;
             case toolboxes: all = "NewYear2027 -shot, compiled at -O3 by FTLC 0.6.1, gcc 15.2 and clang 21: no pixel differs by more than 2 of 255 in eight pictures of 620 000. One million numbers by std::sort: 27, 87 and 79 ms; four million products of Mat4f: 166, 56 and 44 ms; the results are the same to the bit. Of the 14 programs six stumble over a class with a std::mutex, and three over jaulib's own functions."; break;
-            case branch: all = "git diff --shortstat 0.6.1..ftlc-gamp-build: 95 files, 15 931 lines added and 214 removed, of which seven in ten are in plugins/java. Shared libraries took a dynamic section, relocations, versions of symbols, and errno, malloc and dlopen that are the system's. HotSpot's 687 files found most of the corrections to C++: names before ::, overloaded member templates, and headers that a second file reads again."; break;
+            case branch: all = "git diff --shortstat 0.6.1..ftlc-gamp-build: 115 files, 18 783 lines added and 214 removed, of which three in four are in plugins/java. Shared libraries took a dynamic section, relocations, versions of symbols, and errno, malloc and dlopen that are the system's. HotSpot's 687 files found most of the corrections to C++: names before ::, overloaded member templates, and headers that a second file reads again."; break;
             case race: all = "ftlc -O3 -DNDEBUG -I.. NewYear2027.cpp gamp.cpp gamp_gl.cpp ... charstring.cpp -lSDL2 -lGLESv2 -o NewYear2027. One process, one pass: parse, lower, optimize across all sources, and write ELF. Nothing is kept for the next time: it starts from nothing each time."; break;
             case live: all = !m_compiler.code().empty() ? "ftlc -O2 -shared flow.c -o flow.so, then dlopen and dlsym. The function begins at " + m_compiler.code() : "FTLC was compiled to WebAssembly by itself: 27 MB, 9 MB as sent. It runs in a worker of this page with files in memory, and writes a module, which the page instantiates. Its 2 x 1500 numbers are copied from the one memory to the other."; break;
             case shared: all = m_libraries + " A call goes by the procedure linkage table, which ld.so fills before main (BIND_NOW). A function pointer that a library gets leads to a stub, and that to an entry by the system's calling convention."; break;
@@ -2082,9 +2082,9 @@ class Deck : public RenderListener {
             case reached: all = "From main: direct calls, and for each call of a virtual method those of all classes that are made somewhere reachable. Lambdas become classes, generics are erased, strings are constants in the program. The result is one C++ file: 40 103 KB for the greeting."; break;
             case by_name: all = "//// reflect app.Plugin <init> start     becomes a row in method_table[]: {class number, \"start\", \"()V\", address}. Class.forName compares names with a table of all classes that are in the program. //// resource app/images puts the files in as bytes, and getResource finds them there."; break;
             case steps: all = "FTLC_JAVA_NATIVE=view.cpp ftlc-plugins -include ftlc_jni.h view.cpp Main.java -o app: a native method Java_View_draw is called directly, without a library to load. It can use the same gamp, the same window and the same OpenGL ES context as the rest."; break;
-            case rewritten: all = "resources/demos/source/Umbrella.java and examples/Umbrella.cpp, here without what is between. Of the 189 lines of C++ 58 are what OpenJFX has in itself: two shaders, and the way from a glyph to its curves. Of 256 000 pixels 10 differ by more than a quarter. java plugin: Umbrella.java compiled by FTLC's java plugin, with OpenJFX, without a JVM. Medians of seven starts; proportional set size."; break;
+            case rewritten: all = "resources/demos/source/Umbrella.java and examples/Umbrella.cpp, here without what is between. Of the 189 lines of C++ 58 are what OpenJFX has in itself: two shaders, and the way from a glyph to its curves. Of 256 000 pixels 10 differ by more than a quarter. java plugin: Umbrella.java compiled by FTLC's java plugin, with OpenJFX, without a JVM. Medians of nine starts; proportional set size."; break;
             case compare: all = "SDL_VIDEODRIVER=offscreen, 1280 x 800, at the same moment of the greeting. The JVM's picture and that of the program by FTLC differ in 0 of 1 024 000 pixels. That of gamp alone is another program with the same story, in C++."; break;
-            case prices: all = "Core i7-5600U, HD Graphics 5500, offscreen: medians of seven starts, and the mean of 16 seconds for pictures. Why OpenJFX is slower here: in 16 of 24 samples its QuantumRenderer was in glTexSubImage2D, handing over rows of gradients, and waited. gamp's greeting has them in its shaders."; break;
+            case prices: all = "Core i7-5600U, HD Graphics 5500, offscreen, the processor at 2.6 to 3.1 GHz for its heat: medians of nine starts, and of the seconds' rates for pictures. A display shows 60 of them, so 900 is time left for the application. Why OpenJFX is slower here: in 16 of 24 samples its QuantumRenderer was in glTexSubImage2D, handing over rows of gradients, and waited. gamp's greeting has them in its shaders."; break;
             case possible: case uses: all += ". All numbers of this presentation, and how they were measured: doc/TechStack.md in gamp."; break;
             case device: all = "Kernel 7.0 with -initrd. /init is 65 KB: it mounts proc, sys and dev, loads virtio-gpu and virtio_input, writes what udev would have written to /run/udev/data, and starts /bin/app. libLLVM, 150 MB, is only linked: a stand-in with its names takes its place."; break;
             case homes: all = "x86-64 and arm64 by the same C++ from the plugin. In a page: WebAssembly with JavaScript Promise Integration for threads, a collector that reads linear memory, WebGL 2 with a framebuffer of its own, and fonts by Typecast2 as elsewhere."; break;
@@ -2832,7 +2832,7 @@ class Deck : public RenderListener {
             write("first picture", nx + 0.40f, ny, 0.038f, ink, 0.8f * a, false, 1);
             write("memory", nx + 0.62f, ny, 0.038f, ink, 0.8f * a, false, 1);
             struct Line { const char* name; const char* first; const char* memory; Color c; };
-            static constexpr Line lines_[] = {{"JVM", "1.75 s", "201 MB", of_openjfx}, {"java plugin", "0.29 s", "151 MB", of_ftlc}, {"only gamp", "0.11 s", "85 MB", of_gamp}};
+            static constexpr Line lines_[] = {{"JVM", "1.51 s", "182 MB", of_openjfx}, {"java plugin", "0.26 s", "129 MB", of_ftlc}, {"only gamp", "0.10 s", "67 MB", of_gamp}};
             for(const Line& q : lines_) {
                 ny -= 0.072f;
                 write(q.name, nx, ny, 0.038f, ink, a);
@@ -2916,8 +2916,8 @@ class Deck : public RenderListener {
         const auto& memory = measured::memory;
         const Row rows[] = {{"Until the first picture", "the small umbrella, seconds", {first[0], first[1], first[2], first[3]}, {0, 1, 3, 4}, 2, true},
                             {"Memory", "the greeting, MB", {memory[0], memory[1], memory[2]}, {0, 1, 3}, 0, true},
-                            {"Pictures a second", "the greeting; more is better", {std::begin(measured::pictures), std::end(measured::pictures)}, {0, 1, 2, 3, 4}, 0, false},
-                            {"\"Hello, world\"", "from start to end, milliseconds", {measured::world[0], measured::world[1]}, {0, 1}, 0, true}};
+                            {"Pictures a second", "the greeting, a full scene; more is better", {std::begin(measured::pictures), std::end(measured::pictures)}, {0, 1, 2, 3, 4}, 0, false},
+                            {"... and at most", "the small umbrella, without the display's limit", {std::begin(measured::most), std::end(measured::most)}, {0, 1, 3}, 0, false}};
         const float w = m_tall ? 1.60f : 2.88f, one_h = m_tall ? 0.67f : 0.64f;
         fitted(r, w, m_tall ? 4 * one_h : 2 * one_h, [&] {
             for(int i = 0; i < 4; ++i) {
