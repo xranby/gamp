@@ -27,8 +27,11 @@ jobs:
       - name: Packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config g++ libunwind-dev libsdl2-dev libsdl2-image-dev \
+          sudo apt-get install -y --no-install-recommends cmake ninja-build pkg-config gcc-14 g++-14 libunwind-dev libsdl2-dev libsdl2-image-dev \
             libsdl2-ttf-dev libsdl2-mixer-dev libgles-dev libegl-dev libgl1-mesa-dri libegl-mesa0
+          # ftlc is first built by gcc, and needs 14 or later
+          sudo update-alternatives --install /usr/bin/gcc gcc /usr/bin/gcc-14 100 --slave /usr/bin/g++ g++ /usr/bin/g++-14
+          g++ --version
 
       - name: ftlc
         run: time scripts/bootstrap-ftlc.sh
