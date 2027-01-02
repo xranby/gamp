@@ -1,7 +1,7 @@
 # The presentation TechStack: where its numbers and pictures are from
 
 All was measured from 31 December 2026 to 2 January 2027 on one laptop: Core i7-5600U (2 cores, 4 threads), 8 GB, HD Graphics 5500, Ubuntu,
-gcc 15.2, Emscripten 3.1.69, OpenJDK 25, FTLC 0.6.1 with the changes of the submodule. Another computer has other numbers, and they change
+gcc 15.2, Emscripten 3.1.69, OpenJDK 25, FTLC 0.6.1 with the changes of the submodule, which is on 0.6.3 since. Another computer has other numbers, and they change
 with each of these projects. "FTLC AOT" is FTLC AOT for OpenJDK, the plugin `java` of FTLC. "The application" of the pages on steps, devices and homes is a New Year's greeting, `NewYear.java` for OpenJFX on gamp, and `NewYear2027` with only gamp. "The test program" is `Umbrella` and `Umbrellas`, each for OpenJFX (`resources/demos/source`) and with only gamp (`examples`).
 
 | Page | Number | How |
@@ -9,7 +9,7 @@ with each of these projects. "FTLC AOT" is FTLC AOT for OpenJDK, the plugin `jav
 | one window | 30, 30, 12 and 35 s | estimates for this laptop, from power off. Measured: `systemd-analyze` says 7.1 s for its firmware, 1.9 s for the loader, 2.6 s for the kernel and 14.2 s until the login screen. Added: some 4 s to log in and start, and 5 s for a browser and the page. The bare console is the system image below: firmware, loader, and 2.5 s, which were measured in a virtual machine |
 | one window | 1, 1, 0.2 and 1.4 GB | estimates of all that is in use then. Measured: an empty browser has 353 MB, GNOME's shell 112 MB, this presentation 124 MB on the desktop and 46 MB in the system image |
 | FTLC: a new compiler | seconds, not minutes | `NewYear2027.cpp` of gamp with the 30 files that it needs, at `-O3` and each on one thread of one core: FTLC 4.1 s, gcc 15.2 219 s, clang 21.1 210 s |
-| FTLC: a new compiler | 32 changes, 19 200 lines | `git log --oneline 0.6.1..ftlc-gamp-build` and `git diff --shortstat` of the same, with `plugins/java/jvm` the last of them; 14440 of the lines are in `plugins/java` |
+| FTLC: a new compiler | 32 changes, 19 200 lines | `git log --oneline 0.6.3..ftlc-gamp-build` and `git diff --shortstat` of the same, with `plugins/java/jvm` the last of them; 14440 of the lines are in `plugins/java` |
 | how to fold an umbrella | triangles, milliseconds | measured on your computer, each time |
 | how FTLC AOT compiles | 68 MB in 5203 files, 4.2 MB in 267 | the `.java` files of OpenJDK's `java.base` (`share/classes`: 45.7 MB) and of OpenJFX's `javafx.base`, `javafx.graphics` and `javafx.controls` (22.6 MB), without generated ones; and the C++ of gamp (`src`, `include`), jaulib and Typecast2. With their comments |
 | how FTLC AOT compiles | 4962 classes, 24 876 methods, 40 MB, 24 MB, 26 s | on 1 January, before the plugin took class files: what it tells of `NewYear.java`, the size of the program for x86-64 (its native libraries are 2 MB more), and the time of `tools/gamp/aot/build.sh NewYear` of OpenJFX on gamp |
